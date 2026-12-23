@@ -347,6 +347,29 @@ namespace PrintHTML.Tests
             }
         }
 
+        [Theory]
+        [InlineData("<div style='display:table;margin:0 auto'>Paid by card</div>", Paper / 2)]
+        [InlineData("<div style='display:table;margin:0 auto;border:1px solid;padding:4px'>Paid by card</div>", Paper / 2)]
+        [InlineData("<div style='width:fit-content;margin:0 auto;border:1px solid'>Paid by card</div>", Paper / 2)]
+        [InlineData("<table style='width:fit-content;margin:0 auto'><tr><td>Paid by card</td></tr></table>", Paper / 2)]
+        [InlineData("<div style='display:table;margin-left:auto'>Paid by card</div>", Paper - 6 * Paper / 42)]
+        [InlineData("<div><div style='display:table;float:right'>Paid by card</div>x</div>", Paper - 6 * Paper / 42)]
+        [InlineData("<div style='display:flex;justify-content:flex-end'><div style='display:table'>Paid by card</div></div>", Paper - 6 * Paper / 42)]
+        [InlineData("<div style='display:table'>Paid by card</div>", 6 * Paper / 42)]
+        public void A_box_can_be_as_wide_as_its_text(string markup, double center) => Near(center, Layout.Of(markup)["Paid by card"].Center, 4);
+
+        [Theory]
+        [InlineData("<div style='display:flex;gap:40px'><div>Latte</div><div>Qty 2</div><div>12,50</div></div>")]
+        [InlineData("<div style='display:flex;gap:300px'><div>Latte</div><div>Qty 2</div><div>12,50</div></div>")]
+        [InlineData("<div style='display:flex;gap:300px;justify-content:space-between'><div>Latte</div><div>Qty 2</div><div>12,50</div></div>")]
+        public void Gaps_get_smaller_before_words_are_cut(string markup)
+        {
+            Layout layout = Layout.Of(markup, 120);
+            Assert.True(layout["Latte"].Right < layout["Qty"].Left - 3);
+            Assert.True(layout["Qty"].Right < layout["12,50"].Left - 3);
+            Assert.InRange(layout["12,50"].Right, 0, 120);
+        }
+
         [Fact]
         public void A_framed_word_stays_in_its_line()
         {

@@ -13,6 +13,7 @@ namespace PrintHTML.Core.Markup
         private const double MinFontSize = 1;
         private const double MaxFontSize = 500;
         private const double MaxLength = 2000; // half a meter; more is a mistake that would waste paper
+        private const int MaxGrids = 10;       // inside each other; every one divides the paper again and needs a lot of the stack
 
         private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
         private static readonly Regex Slash = new Regex(@"\s*/\s*", RegexOptions.CultureInvariant);
@@ -120,10 +121,19 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                 if (child.IsText) child.Style = style;
                 else Resolve(child, style);
             }
+            if (style.Display == DisplayKind.Table && node.Children.Exists(IsContent)
+                && !node.Children.Exists(child => IsContent(child) && !child.IsText && child.Style.IsTablePart))
+            {
+                // "display: table" for something without cells: a box that is as wide as its content, often to put it in the middle.
+                style.Display = DisplayKind.Block;
+                style.FitsContent = style.Width.IsAuto;
+            }
             string? columns = style.GridColumns;
+            if (columns != null && style.Display == DisplayKind.Block && GridsAround(node) < MaxGrids) ArrangeGrid(node, columns);
             style.GridColumns = null; // only the table that is built from the grid has them
-            if (columns != null && style.Display == DisplayKind.Block) ArrangeGrid(node, columns);
         }
+
+        private static bool IsContent(HtmlNode node) => node.IsText ? !node.IsBlankText : node.Style.Display != DisplayKind.None;
 
         /// <summary>Takes over custom properties such as <c>--color: #000</c> and fills them in where var(--color) stands.</summary>
         private static void ReplaceVariables(ComputedStyle style, List<CssDeclaration> declarations)
@@ -176,6 +186,14 @@ ph-box { border: 1px solid; padding: 2px 6px }";
 
         // ---------------------------------------------------------------- grid
 
+        private static int GridsAround(HtmlNode node)
+        {
+            int count = 0;
+            for (HtmlNode? outer = node.Parent; outer != null; outer = outer.Parent)
+                if (outer.Style.GridColumns != null) count++; // its own children are not finished yet
+            return count;
+        }
+
         /// <summary>A grid is laid out as a table: its items become cells, a row for every set of columns.</summary>
         private void ArrangeGrid(HtmlNode node, string columns)
         {
@@ -199,7 +217,7 @@ ph-box { border: 1px solid; padding: 2px 6px }";
             int used = 0;
             foreach (HtmlNode item in node.Children)
             {
-                if (item.IsBlankText || (!item.IsText && item.Style.Display == DisplayKind.None)) continue;
+                if (!IsContent(item)) continue;
                 int span = item.IsText ? 1 : item.Style.GridSpan;
                 if (span == 0 || span > tracks.Count) span = tracks.Count;
                 if (row == null || used + span > tracks.Count)
@@ -473,7 +491,11 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                     style.Float = keyword == "left" ? FloatKind.Left : keyword == "right" ? FloatKind.Right : FloatKind.None;
                     break;
                 case "clear": style.Clear = keyword != "none"; break;
-                case "width": SetSize(style, value, ref style.Width); break;
+                case "width":
+                    style.FitsContent = keyword == "fit-content" || keyword == "max-content";
+                    if (style.FitsContent) style.Width = Length.Auto;
+                    else SetSize(style, value, ref style.Width);
+                    break;
                 case "min-width": SetSize(style, value, ref style.MinWidth); break;
                 case "max-width": SetSize(style, value, ref style.MaxWidth); break;
                 case "height": SetSize(style, value, ref style.Height); break;

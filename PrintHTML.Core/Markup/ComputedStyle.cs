@@ -109,6 +109,7 @@ namespace PrintHTML.Core.Markup
         public bool IsRightToLeft => Direction == FlowDirection.RightToLeft;
         public BorderSide BorderLeft, BorderTop, BorderRight, BorderBottom;
         public Length Width = Length.Auto, MinWidth, MaxWidth = Length.Auto, Height = Length.Auto;
+        public bool FitsContent;                               // width: fit-content
         public bool CollapseBorders;
         public double BorderSpacing;
         public FloatKind Float;
@@ -128,6 +129,7 @@ namespace PrintHTML.Core.Markup
         public double EffectiveLineHeight => double.IsNaN(LineHeightFactor) ? LineHeight : LineHeightFactor * FontSize;
 
         public bool IsInline => Display == DisplayKind.Inline || Display == DisplayKind.InlineBlock;
+        public bool IsTablePart => Display >= DisplayKind.Caption && Display <= DisplayKind.Column;
 
         public bool HasBorder => BorderLeft.IsVisible || BorderTop.IsVisible || BorderRight.IsVisible || BorderBottom.IsVisible;
 

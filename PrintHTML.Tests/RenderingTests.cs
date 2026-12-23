@@ -474,6 +474,13 @@ namespace PrintHTML.Tests
         public void The_numbers_of_a_list_go_on(string markup, string expected) => Assert.Contains(expected, Layout.Of(markup).Lines);
 
         [Fact]
+        public void An_empty_list_item_needs_a_line_for_its_number()
+        {
+            Layout layout = Layout.Of("<ol><li></li><li><b></b></li><li>x</li></ol>");
+            Assert.Equal(new[] { "1.", "2.", "3. x" }, layout.Lines.Select(line => line.Trim()));
+        }
+
+        [Fact]
         public void Preformatted_text_keeps_lines_and_tabs()
         {
             Layout layout = Layout.Of("<pre>\na   b\n\tc\n</pre>");

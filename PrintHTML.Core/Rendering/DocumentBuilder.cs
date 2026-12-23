@@ -125,8 +125,7 @@ namespace PrintHTML.Core.Rendering
             {
                 case DisplayKind.ListItem: return 1;
                 case DisplayKind.InlineBlock: return node.Style.Width.IsAuto ? 0 : 2;
-                case DisplayKind.Caption: case DisplayKind.RowGroup: case DisplayKind.Row: case DisplayKind.Cell: case DisplayKind.Column: return 3;
-                default: return 0;
+                default: return node.Style.IsTablePart ? 3 : 0;
             }
         }
 
@@ -257,10 +256,11 @@ namespace PrintHTML.Core.Rendering
             double available = parent.Width - left - right, width = available;
             if (!fillWidth)
             {
-                ColumnSize content = style.IsInline || style.Display == DisplayKind.Table || !style.Width.IsAuto ? _measurer.MeasureBox(node) : default;
+                bool fitsContent = style.IsInline || style.FitsContent; // a box is inline when it was too large for its line of text
+                ColumnSize content = fitsContent || style.Display == DisplayKind.Table || !style.Width.IsAuto ? _measurer.MeasureBox(node) : default;
                 double least = Math.Max(style.MinWidth.Resolve(parent.Width), content.Min - left - right); // at least its amounts stay whole
                 if (!style.Width.IsAuto) width = style.Width.Resolve(parent.Width);
-                else if (style.IsInline) width = content.Max - left - right + 0.1; // a box from a line of text that was too large for it
+                else if (fitsContent) width = content.Max - left - right + 0.1;
                 if (!style.MaxWidth.IsAuto) width = Math.Min(width, style.MaxWidth.Resolve(parent.Width));
                 width = Math.Max(1, Math.Min(available, Math.Max(least, width)));
 
@@ -507,7 +507,8 @@ namespace PrintHTML.Core.Rendering
         {
             Flow flow = Flow.Cell(outside, stack, blocks, node.Style, width, NewText(node.Style, width), mirrorsMargins);
             AddContent(node, flow);
-            if (flow.IsEmpty) flow.Add(Flow.CreateSpace(node.IsText || node.Style.Height.IsPercent ? 0 : node.Style.Height.Resolve(0)));
+            if (flow.IsEmpty && stack == Flow.ListStack) AddBlankLine(node.Style, flow); // the number needs it
+            else if (flow.IsEmpty) flow.Add(Flow.CreateSpace(node.IsText || node.Style.Height.IsPercent ? 0 : node.Style.Height.Resolve(0)));
         }
 
         private void AddContent(HtmlNode node, Flow flow)
@@ -710,6 +711,9 @@ namespace PrintHTML.Core.Rendering
         private void AddLineOfItems(List<HtmlNode> items, Flow flow, JustifyKind justify, double gap)
         {
             ColumnSize[] sizes = items.Select(item => ItemSize(item, flow.Width)).ToArray();
+            double blank = _measurer.CharacterWidth(flow.Style);
+            if (gap > blank && items.Count > 1) // on narrow paper it gets smaller before words are cut
+                gap = Math.Max(blank, Math.Min(gap, (flow.Width - sizes.Sum(size => size.Min)) / (items.Count - 1)));
             double available = Math.Max(1, flow.Width - gap * (items.Count - 1));
             double[] widths = ColumnLayout.Fit(sizes, available);
             ColumnLayout.Grow(widths, sizes, items.Select(item => item.IsText ? 0 : item.Style.FlexGrow).ToArray(), available);

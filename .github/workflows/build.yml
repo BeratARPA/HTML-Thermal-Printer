@@ -25,6 +25,56 @@ jobs:
       # .NET Framework and modern .NET
       - run: dotnet test -c Release --no-build
 
+      # The finished program on a real Windows: every sample as a picture, then receipts through the printer spooler and the print service
+      - name: Try the program
+        run: |
+          $app = Resolve-Path PrintHTML/bin/Release/net471/PrintHTML.exe
+          $samples = Resolve-Path PrintHTML/Samples
+          $out = New-Item -ItemType Directory artifacts/receipts
+          function PrintHTML {
+            & $app @args | Out-Host
+            if ($LASTEXITCODE) { throw "PrintHTML $args ended with exit code $LASTEXITCODE" }
+          }
+          function Wait-Until($condition, $what) {
+            for ($i = 0; -not (& $condition); $i++) { if ($i -eq 60) { throw "Waited too long for $what" } else { Start-Sleep 1 } }
+          }
+
+          foreach ($file in Get-ChildItem $samples/*.html) {
+            $data = [IO.Path]::ChangeExtension($file, '.json')
+            $with = if (Test-Path $data) { '--data', $data } else { @() }
+            PrintHTML $file.FullName @with --output "$out/$($file.BaseName).png"
+          }
+
+          $pdf = "$out\driver.pdf"
+          Add-PrinterPort -Name $pdf
+          Add-Printer -Name Receipts -DriverName 'Microsoft Print to PDF' -PortName $pdf
+          PrintHTML --list-printers
+          PrintHTML $samples/html-en.html --printer Receipts
+          Wait-Until { (Test-Path $pdf) -and -not (Get-PrintJob -PrinterName Receipts) } 'the PDF file'
+          if ((Get-Item $pdf).Length -lt 5KB) { throw 'The PDF file is empty' }
+
+          $raw = "$out\spooler.prn"
+          Add-PrinterPort -Name $raw
+          Add-PrinterDriver -Name 'Generic / Text Only'
+          Add-Printer -Name Kitchen -DriverName 'Generic / Text Only' -PortName $raw
+          PrintHTML $samples/label-en.html --printer Kitchen --escpos --width 80
+          PrintHTML $samples/label-en.html --output "$out\label-en.prn" --width 80
+          Wait-Until { (Test-Path $raw) -and -not (Get-PrintJob -PrinterName Kitchen) } 'the spooler'
+          if ((Get-FileHash $raw).Hash -ne (Get-FileHash "$out\label-en.prn").Hash) { throw 'The spooler has changed the ESC/POS commands' }
+
+          Remove-Item $raw
+          $service = Start-Process $app '--serve 9123 --printer Kitchen --escpos' -PassThru
+          Wait-Until { Test-Connection localhost -TcpPort 9123 -Quiet } 'the print service'
+          Invoke-RestMethod http://localhost:9123/print -Method Post -ContentType application/json -Body '{"content":"Hello {{name}}","data":{"name":"World"}}'
+          Wait-Until { (Test-Path $raw) -and -not (Get-PrintJob -PrinterName Kitchen) } 'the receipt of the service'
+          $service | Stop-Process
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Receipts
+          path: artifacts/receipts
+
       - run: dotnet pack PrintHTML.Core -c Release --no-build -o artifacts/package
 
       # Ready to be attached to a release

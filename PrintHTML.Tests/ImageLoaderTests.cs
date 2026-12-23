@@ -186,6 +186,8 @@ namespace PrintHTML.Tests
         [InlineData(2, "Cache-Control: max-age=5")]
         [InlineData(2, "Cache-Control: no-store\r\nLast-Modified: Wed, 21 Oct 2015 07:28:00 GMT")]
         [InlineData(2, "Cache-Control: no-cache, max-age=86400")]
+        [InlineData(1, "Expires: Fri, 01 Jan 2100 00:00:00 GMT")]
+        [InlineData(2, "Expires: 0\r\nLast-Modified: Wed, 21 Oct 2015 07:28:00 GMT")]
         public void A_picture_made_for_one_receipt_never_appears_on_the_next_one(int expected, string header)
         {
             int number = 0;

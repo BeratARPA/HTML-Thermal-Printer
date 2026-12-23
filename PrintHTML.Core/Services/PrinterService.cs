@@ -28,7 +28,10 @@ namespace PrintHTML.Core.Services
         public FlowDocument GeneratePreview(string previewContent, string? printerName = null, int charactersPerLine = 0)
             => CreatePreview(CreateSimpleJob(previewContent, printerName, charactersPerLine));
 
-        /// <summary>Prints and returns when the job has been handed over to the printer.</summary>
+        /// <summary>
+        /// Prints and returns when the job has been handed over to the printer. The calling thread waits so long. A server with many requests
+        /// at once should use <see cref="PrintAsync"/>, because pictures from the web are only loaded when the thread pool has a free thread.
+        /// </summary>
         /// <exception cref="PrintException">Printing failed.</exception>
         public void Print(string content, PrintOptions? options = null) => Print(CreateJob(content, options));
 

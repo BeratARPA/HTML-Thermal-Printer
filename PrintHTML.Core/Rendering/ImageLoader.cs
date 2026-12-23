@@ -214,8 +214,12 @@ namespace PrintHTML.Core.Rendering
         {
             CacheControlHeaderValue rules = response.Headers.CacheControl ?? new CacheControlHeaderValue();
             if (rules.NoStore || rules.NoCache) return false;
-            TimeSpan? age = (response.Headers.Date ?? DateTimeOffset.UtcNow) - response.Content.Headers.LastModified;
-            return (rules.MaxAge ?? TimeSpan.FromTicks((age?.Ticks ?? 0) / 10)) >= ImageCache.Lifetime;
+            DateTimeOffset now = response.Headers.Date ?? DateTimeOffset.UtcNow;
+            HttpContentHeaders content = response.Content.Headers;
+            TimeSpan valid = rules.MaxAge
+                ?? (content.Contains("Expires") ? (content.Expires ?? now) - now // "Expires: 0" is no date and means: not at all
+                : TimeSpan.FromTicks((now - (content.LastModified ?? now)).Ticks / 10));
+            return valid >= ImageCache.Lifetime;
         }
 
         private static async Task<HttpResponseMessage> RequestAsync(Uri address, TimeSpan timeout)

@@ -228,7 +228,7 @@ namespace PrintHTML.Tests
             listener.Start();
             try
             {
-                Task<long> printer = Task.Run(() =>
+                Task<long> printer = Task.Factory.StartNew(() =>
                 {
                     using (TcpClient client = listener.AcceptTcpClient())
                     using (NetworkStream stream = client.GetStream())
@@ -238,7 +238,7 @@ namespace PrintHTML.Tests
                         for (int count; (count = stream.Read(buffer, 0, buffer.Length)) > 0; total += count) answer?.Invoke(stream);
                         return total;
                     }
-                });
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 print("tcp://" + listener.LocalEndpoint);
                 return await printer;
             }

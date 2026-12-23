@@ -11,6 +11,7 @@ namespace PrintHTML.Core.Printing
     internal sealed class DriverPage
     {
         private const int MemoryTime = 30000; // milliseconds
+        private const int MaxNameLength = 260; // no printer has a longer one
 
         private static readonly ConcurrentDictionary<string, (int Time, DriverPage? Page)> Known
             = new ConcurrentDictionary<string, (int, DriverPage?)>(StringComparer.OrdinalIgnoreCase);
@@ -47,7 +48,7 @@ namespace PrintHTML.Core.Printing
         public static DriverPage? Find(string? printerName)
         {
             string name = (printerName ?? "").Trim();
-            if (NetworkPrinter.IsAddress(name)) return null;
+            if (NetworkPrinter.IsAddress(name) || name.Length > MaxNameLength) return null;
             if (Known.TryGetValue(name, out (int Time, DriverPage? Page) known) && unchecked(Environment.TickCount - known.Time) < MemoryTime) return known.Page;
 
             DriverPage? page = null;
@@ -62,6 +63,7 @@ namespace PrintHTML.Core.Printing
             {
                 // The spooler does not answer. A receipt can be shown all the same.
             }
+            if (Known.Count > 100) Known.Clear(); // the names can come from requests
             Known[name] = (Environment.TickCount, page);
             return page;
         }

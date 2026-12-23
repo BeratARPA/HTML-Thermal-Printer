@@ -78,7 +78,7 @@ namespace PrintHTML.Core.Rendering
                 List<HtmlNode> beside = TakeBlocksBesideFloats(children, ref i, flow);
                 if (beside.Count > 0)
                 {
-                    AddFloatRow(flow, flow.Text.Finish(), beside);
+                    AddFloatRow(flow, TakeText(flow), beside);
                     continue;
                 }
                 List<HtmlNode> group = TakeGroup(children, ref i);
@@ -86,7 +86,7 @@ namespace PrintHTML.Core.Rendering
                 else if (group[0].Style.Display == DisplayKind.ListItem) AddList(group, flow);
                 else if (group[0].Style.Display == DisplayKind.InlineBlock)
                 {
-                    if (group.Count > 1 && flow.Text.IsAtLineStart && flow.Floats.Count == 0) AddBoxesInLine(group, flow);
+                    if (group.Count > 1 && flow.Text.IsAtLineStart && flow.Floats.Count == 0 && !flow.IsInlineBox) AddBoxesInLine(group, flow);
                     else foreach (HtmlNode node in group) AddNode(node, flow);
                 }
                 else AddTable(flow.Style, group, flow);
@@ -132,6 +132,7 @@ namespace PrintHTML.Core.Rendering
             ComputedStyle style = node.Style;
             if (node.IsText)
             {
+                Continue(node, flow);
                 AddText(node.Text, style, flow);
                 return;
             }
@@ -141,7 +142,11 @@ namespace PrintHTML.Core.Rendering
             else if (node.Name == "wbr") flow.Text.AddText("\u200B", style);
             else if (style.Float != FloatKind.None) AddFloat(node, flow);
             else if (!style.IsInline) AddBlock(node, flow);
-            else if (ContentMeasurer.IsObject(node)) AddObject(node, flow);
+            else if (ContentMeasurer.IsObject(node))
+            {
+                Continue(node, flow);
+                AddObject(node, flow);
+            }
             else if (!style.IsRunning) AddInlineBox(node, flow);
             else
             {
@@ -160,9 +165,15 @@ namespace PrintHTML.Core.Rendering
 
         private void AddNotice(string text, ComputedStyle style, Flow flow) => AddText("[" + text + "]", style, flow);
 
+        private static Paragraph? TakeText(Flow flow)
+        {
+            flow.StartLine();
+            return flow.Text.Finish();
+        }
+
         public void EndParagraph(Flow flow)
         {
-            Paragraph? paragraph = flow.Text.Finish();
+            Paragraph? paragraph = TakeText(flow);
             if (flow.Floats.Count > 0) AddFloatRow(flow, paragraph, new List<HtmlNode>());
             else if (paragraph != null) AddTo(flow, paragraph);
         }
@@ -181,6 +192,7 @@ namespace PrintHTML.Core.Rendering
             if (flow.Floats.Count > 0 && flow.FloatRoom < line / 2) EndParagraph(flow);
             else if (flow.EndsWithBoxes && flow.Text.IsEmpty) flow.EndsWithBoxes = false; // they had the line for themselves
             else flow.Text.AddLineBreak();
+            flow.StartLine();
             _printed = true;
         }
 
@@ -262,7 +274,22 @@ namespace PrintHTML.Core.Rendering
 
             var margin = parent.MirrorsMargins ? new Thickness(right, 0, left, 0) : new Thickness(left, 0, right, 0);
             if (style.Display == DisplayKind.Table) return OpenBox(parent, style, width, margin, new Thickness(0), default, default, default, default);
-            return OpenBox(parent, style, width, margin, _measurer.Padding(node, parent.Width), style.BorderLeft, style.BorderTop, style.BorderRight, style.BorderBottom);
+            return OpenBox(parent, style, width, margin, BoxPadding(node, parent.Width, width), style.BorderLeft, style.BorderTop, style.BorderRight, style.BorderBottom);
+        }
+
+        /// <summary>The padding of a box. On narrow paper it gets smaller before words are cut, as in the cells of a table.</summary>
+        private Thickness BoxPadding(HtmlNode node, double available, double width)
+        {
+            Thickness padding = _measurer.Padding(node, available);
+            double empty = padding.Left + padding.Right;
+            if (empty == 0) return padding;
+
+            ColumnSize content = _measurer.MeasureBox(node);
+            double missing = content.Min - content.Margins - width + 0.5; // the rest is for rounding in the text layout
+            if (missing <= 0.5 || missing > empty) return padding;
+            padding.Left -= missing * padding.Left / empty;
+            padding.Right -= missing * padding.Right / empty;
+            return padding;
         }
 
         private Flow OpenBox(Flow parent, ComputedStyle style, double width, Thickness margin, Thickness padding,
@@ -551,8 +578,13 @@ namespace PrintHTML.Core.Rendering
             List<HtmlNode> items = ContentMeasurer.FlexItems(node.Children);
             if (node.Name == "ph-row")
             {
-                AlignBaselines(items);
-                AddAligned(items, item => item.Style.TextAlign, _measurer.CharacterWidth(style), flow);
+                double gap = _measurer.CharacterWidth(style);
+                List<List<HtmlNode>> lines = WordsFit(items, gap, flow.Width) ? new List<List<HtmlNode>> { items } : OneByOne(items);
+                foreach (List<HtmlNode> line in lines)
+                {
+                    AlignBaselines(line);
+                    AddAligned(line, item => item.Style.TextAlign, gap, flow);
+                }
             }
             else if (!style.FlexColumn) AddItemsInLine(items, flow, style.Justify, style.Gap, style.FlexWrap);
             else foreach (HtmlNode item in items)
@@ -587,12 +619,31 @@ namespace PrintHTML.Core.Rendering
         private void AddItemsInLine(List<HtmlNode> items, Flow flow, JustifyKind justify, double gap, bool wrap)
         {
             if (items.Count == 0) return;
-            foreach (List<HtmlNode> line in wrap ? SplitIntoLines(items, gap, flow.Width) : new List<List<HtmlNode>> { items })
+            List<List<HtmlNode>> lines = wrap ? SplitIntoLines(items, gap, flow.Width)
+                : items.Count == 2 && !WordsFit(items, gap, flow.Width) ? OneByOne(items)
+                : new List<List<HtmlNode>> { items };
+
+            // An amount that found no room beside its text still stands at the right edge.
+            bool isSpread = !wrap && (justify == JustifyKind.SpaceBetween || (!items[0].IsText && items[0].Style.FlexGrow > 0));
+            foreach (List<HtmlNode> line in lines)
             {
-                if (line[0] != items[0]) flow.AddSpace(gap);
-                AddLineOfItems(line, flow, justify, gap);
+                bool endsAtEdge = line != lines[0] && line.Count == 1 && (isSpread || (!line[0].IsText && line[0].Style.TextAlign == TextAlignment.Right));
+                if (wrap && line != lines[0]) flow.AddSpace(gap);
+                AddLineOfItems(line, flow, endsAtEdge ? JustifyKind.End : justify, gap);
             }
         }
+
+        /// <summary>
+        /// False when words would have to be cut to put the items side by side although every item has room on a line of its own:
+        /// a total in large letters and its amount on narrow paper.
+        /// </summary>
+        private bool WordsFit(List<HtmlNode> items, double gap, double available)
+        {
+            double[] words = items.Select(item => ItemSize(item, available).Min).ToArray();
+            return words.Length < 2 || words.Sum() + gap * (words.Length - 1) <= available || words.Max() > available;
+        }
+
+        private static List<List<HtmlNode>> OneByOne(List<HtmlNode> items) => items.Select(item => new List<HtmlNode> { item }).ToList();
 
         private List<List<HtmlNode>> SplitIntoLines(List<HtmlNode> items, double gap, double available)
         {
@@ -642,6 +693,7 @@ namespace PrintHTML.Core.Rendering
             double more = margins - size.Margins + 0.1; // percentages are only known here; the rest is for rounding in the text layout
             size.Min += more;
             size.Max += more;
+            if (size.Number > 0) size.Number += more;
             size.Margins = margins;
             if (item.IsText) return size;
             if (item.Style.MaxWidth.IsPercent) size.Max = Math.Max(size.Min, Math.Min(size.Max, item.Style.MaxWidth.Resolve(available) + margins));
@@ -655,7 +707,7 @@ namespace PrintHTML.Core.Rendering
             ColumnSize[] sizes = items.Select(item => ItemSize(item, flow.Width)).ToArray();
             double available = Math.Max(1, flow.Width - gap * (items.Count - 1));
             double[] widths = ColumnLayout.Fit(sizes, available);
-            if (widths.Sum() < available) ColumnLayout.Grow(widths, sizes, items.Select(item => item.IsText ? 0 : item.Style.FlexGrow).ToArray(), available);
+            ColumnLayout.Grow(widths, sizes, items.Select(item => item.IsText ? 0 : item.Style.FlexGrow).ToArray(), available);
 
             double[] spaces = Spaces(items, justify, gap, Math.Max(0, available - widths.Sum()), flow.Style.IsRightToLeft);
             KeepApart(items, sizes, widths, spaces, justify, flow.Style);
@@ -664,7 +716,7 @@ namespace PrintHTML.Core.Rendering
 
         /// <summary>
         /// Leaves a blank between texts that touch each other as soon as a line gets full: "Fanta 33" and "12,50" must not read as "Fanta 3312,50".
-        /// The columns stay where they are, only the text in them wraps a little earlier.
+        /// The room comes from one of the two, so that the others stay where they are, or else from the widest column that has some.
         /// </summary>
         private void KeepApart(List<HtmlNode> items, ColumnSize[] sizes, double[] widths, double[] spaces, JustifyKind justify, ComputedStyle style)
         {
@@ -690,8 +742,12 @@ namespace PrintHTML.Core.Rendering
                 if (stretch[i] == 0 && IsAsWideAsText(i - 1) && (IsAsWideAsText(i) || after == 0)) continue; // the author has put them together
 
                 double missing = _measurer.CharacterWidth(style) - before - spaces[i] - after;
-                int narrower = widths[i - 1] - missing >= sizes[i - 1].Min ? i - 1 : i;
-                if (missing <= 0 || widths[narrower] - missing < sizes[narrower].Min) continue;
+                if (missing <= 0) continue;
+
+                // Words that are whole stay whole. One that does not fit anyway may as well be cut a little earlier.
+                bool HasRoom(int c) => widths[c] - missing >= (widths[c] < sizes[c].Min ? 3 * missing : sizes[c].Min);
+                int narrower = new[] { i - 1, i }.Concat(Enumerable.Range(0, items.Count).OrderByDescending(c => widths[c])).Where(HasRoom).DefaultIfEmpty(-1).First();
+                if (narrower < 0) continue;
                 widths[narrower] -= missing;
                 spaces[i] += missing;
             }
@@ -739,8 +795,16 @@ namespace PrintHTML.Core.Rendering
             Paragraph? lines = flow.Text.FinishPreviousLines();
             if (lines != null && flow.Floats.Count > 0) AddFloatRow(flow, lines, new List<HtmlNode>());
             else if (lines != null) AddTo(flow, lines);
+
+            // An amount in large letters can be too wide to stand beside the text of its line. Then it gets the next line, like in a browser.
+            foreach (HtmlNode item in flow.Line) flow.LongestWord = Math.Max(flow.LongestWord, _measurer.MeasureBox(item).Min);
+            flow.Line.Clear();
+            double word = flow.LongestWord, width = ItemSize(node, flow.Width).Preferred(flow.Width), blank = _measurer.CharacterWidth(flow.Style);
+            if (word > 0 && word <= flow.Width && word > flow.Width - flow.FloatWidth - width - blank) EndParagraph(flow);
+
             flow.Floats.Add(node);
-            flow.FloatRoom = Math.Max(flow.FloatRoom, _measurer.EstimateHeight(node, ItemSize(node, flow.Width).Preferred(flow.Width)));
+            flow.FloatWidth += width + blank;
+            flow.FloatRoom = Math.Max(flow.FloatRoom, _measurer.EstimateHeight(node, width));
             _printed = true;
         }
 
@@ -751,7 +815,7 @@ namespace PrintHTML.Core.Rendering
             if (flow.Floats.Count == 0) return blocks;
 
             double line = ContentMeasurer.LineHeight(flow.Style);
-            double width = flow.Width - flow.Floats.Sum(item => ItemSize(item, flow.Width).Preferred(flow.Width));
+            double width = flow.Width - flow.FloatWidth;
             double room = flow.FloatRoom - (flow.Text.IsAtLineStart ? 0 : line);
             for (int i = index; i < children.Count; i++)
             {
@@ -767,18 +831,40 @@ namespace PrintHTML.Core.Rendering
             return blocks;
         }
 
+        /// <summary>
+        /// Continues the current line. Beside a logo every line that wraps needs room as well, and a line with a word that is too long for this
+        /// place goes below the logo.
+        /// </summary>
+        private void Continue(HtmlNode item, Flow flow)
+        {
+            if (item.IsBlankText) return;
+            if (flow.Floats.Count > 0)
+            {
+                double line = ContentMeasurer.LineHeight(flow.Style), width = flow.Width - flow.FloatWidth, word = _measurer.MeasureBox(item).Min;
+                if (word <= width) flow.FloatRoom -= Math.Max(0, _measurer.EstimateHeight(item, width) - line);
+                else
+                {
+                    // A price is only one line high. It stays beside a word that has to be cut anyway.
+                    Paragraph? lines = flow.Text.FinishPreviousLines();
+                    if (lines != null || flow.FloatRoom > 1.5 * line || (word <= flow.Width && flow.Text.IsAtLineStart)) AddFloatRow(flow, lines, new List<HtmlNode>());
+                }
+            }
+            flow.Line.Add(item);
+        }
+
         /// <summary>Prints the floats of a flow at the edges, and text and blocks between them.</summary>
         private void AddFloatRow(Flow flow, Paragraph? text, List<HtmlNode> beside)
         {
             bool IsAtStart(HtmlNode item) => (item.Style.Float == FloatKind.Left) != flow.Style.IsRightToLeft;
-            List<HtmlNode> floats = flow.Floats.ToList();
+            // The first one is the outermost. Of those that the author has placed it is the one that is nearest to the edge.
+            List<HtmlNode> floats = flow.Floats.OrderBy(item => item.Style.Right).ToList();
             flow.Floats.Clear();
-            flow.FloatRoom = 0;
+            flow.FloatRoom = flow.FloatWidth = 0;
 
             double gap = _measurer.CharacterWidth(flow.Style);
             ColumnSize[] sizes = floats.Select(item => ItemSize(item, flow.Width)).ToArray();
-            double rest = flow.Width - sizes.Sum(size => size.Preferred(flow.Width));
-            if (beside.Count == 0 && (text == null || rest < 3 * gap))
+            double rest = flow.Width - sizes.Sum(size => size.Preferred(flow.Width) + gap);
+            if (beside.Count == 0 && (text == null || rest < 2 * gap))
             {
                 // Nothing beside them: as many as fit go side by side. The first one on each side is the outermost.
                 foreach (List<HtmlNode> line in SplitIntoLines(floats, 0, flow.Width))
@@ -788,7 +874,8 @@ namespace PrintHTML.Core.Rendering
                 return;
             }
 
-            double needed = Math.Max(text != null ? flow.Width / 4 : 0, beside.Select(node => _measurer.MeasureBox(node).Min).DefaultIfEmpty().Max());
+            double needed = text != null ? Math.Max(2 * gap, Math.Min(flow.Width / 4, rest)) : 0;
+            needed = Math.Max(needed, beside.Select(node => _measurer.MeasureBox(node).Min).DefaultIfEmpty().Max());
             double[] widths = ColumnLayout.Fit(sizes, Math.Max(1, flow.Width - needed - gap * floats.Count));
 
             var before = new List<Piece>();
@@ -800,6 +887,7 @@ namespace PrintHTML.Core.Rendering
             }
             var middle = new Piece { Space = before.Count > 0 ? gap : 0 };
             middle.Width = Math.Max(1, flow.Width - middle.Space - before.Concat(after).Sum(piece => piece.Space + piece.Width));
+            if (text != null) LimitBoxes(text.Inlines, middle.Width);
             middle.Fill = content =>
             {
                 if (text != null) content.Add(text);
@@ -808,23 +896,45 @@ namespace PrintHTML.Core.Rendering
             AddRow(before.Concat(new[] { middle }).Concat(after).ToList(), flow);
         }
 
+        /// <summary>The boxes in a line that is shorter because of a float: their text wraps.</summary>
+        private static void LimitBoxes(InlineCollection inlines, double width)
+        {
+            foreach (Inline inline in inlines)
+            {
+                if (!(inline is InlineUIContainer container && container.Child is Border frame && frame.Child is TextBlock text)) continue;
+                double most = Math.Max(1, width - frame.Margin.Left - frame.Margin.Right - 0.1);
+                if (frame.Width <= most) continue;
+                frame.Width = most;
+                LimitBoxes(text.Inlines, most - frame.Padding.Left - frame.Padding.Right - frame.BorderThickness.Left - frame.BorderThickness.Right);
+            }
+        }
+
         /// <summary>An inline-block or a framed piece of text: a small box inside the line. What does not fit there becomes a block.</summary>
         private void AddInlineBox(HtmlNode node, Flow flow)
         {
             ComputedStyle style = node.Style;
             double margins = style.MarginLeft.Resolve(flow.Width) + style.MarginRight.Resolve(flow.Width);
             double width = (style.Width.IsPercent ? style.Width.Resolve(flow.Width) + margins : _measurer.MeasureBox(node).Max) + 0.1;
-            if (ContentMeasurer.HasBlocks(node) || width >= flow.Width - 1 || !flow.CanNest)
+            if (flow.IsInlineBox && !flow.CanNest)
+            {
+                AddChildren(node.Children, flow);
+                return;
+            }
+            if (!flow.IsInlineBox && (ContentMeasurer.HasBlocks(node) || width >= flow.Width - 1 || !flow.CanNest))
             {
                 AddBlock(node, flow);
                 return;
             }
 
+            Continue(node, flow);
+            width = Math.Min(width, flow.Width);
             Border frame = CreateFrame(node, flow.Width);
             frame.Width = Math.Max(1, width - margins);
             double inner = Math.Max(1, frame.Width - frame.Padding.Left - frame.Padding.Right - frame.BorderThickness.Left - frame.BorderThickness.Right);
             ParagraphBuilder content = NewText(style, inner);
-            AddChildren(node.Children, Flow.Cell(flow, Flow.InlineBoxStack, new Section().Blocks, style, inner, content));
+            Flow box = Flow.Cell(flow, Flow.InlineBoxStack, new Section().Blocks, style, inner, content);
+            box.IsInlineBox = true;
+            AddChildren(node.Children, box);
             Paragraph? paragraph = content.Finish();
             if (paragraph != null)
             {
@@ -834,6 +944,10 @@ namespace PrintHTML.Core.Rendering
                 text.FontWeight = paragraph.FontWeight;
                 text.FontStyle = paragraph.FontStyle;
                 text.Foreground = paragraph.Foreground;
+                // Without a line height of its own the text would take over the one around the box, but only after it was measured here.
+                bool isSpaced = style.Display == DisplayKind.InlineBlock && paragraph.LineHeight > text.FontSize * text.FontFamily.LineSpacing;
+                text.LineHeight = isSpaced ? paragraph.LineHeight : double.NaN;
+                text.LineStackingStrategy = paragraph.LineStackingStrategy;
                 foreach (Inline inline in paragraph.Inlines.ToList())
                 {
                     paragraph.Inlines.Remove(inline);
@@ -842,6 +956,14 @@ namespace PrintHTML.Core.Rendering
                 frame.Child = text;
                 frame.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 TextBlock.SetBaselineOffset(frame, text.BaselineOffset + frame.Margin.Top + frame.BorderThickness.Top + frame.Padding.Top);
+            }
+            else if (style.VerticalAlign == BaselineAlignment.Baseline)
+            {
+                // A line to sign on can stand alone in its line of text. That line is as high as any other, so there is room to write.
+                Thickness margin = frame.Margin;
+                frame.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                margin.Top += Math.Max(0, _resources.GetFont(style.FontFamily).Baseline * style.FontSize - frame.DesiredSize.Height);
+                frame.Margin = margin;
             }
             flow.Text.AddObject(frame, style);
             _printed = true;

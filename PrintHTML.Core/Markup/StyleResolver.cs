@@ -95,6 +95,9 @@ ph-box { border: 1px solid; padding: 2px 6px }";
             foreach (CssDeclaration declaration in declarations) SetFontSizeAndDirection(style, parent, declaration.Property, declaration.Value);
             foreach (CssDeclaration declaration in declarations) Set(style, parent, declaration.Property, declaration.Value);
             SetPosition(style, declarations);
+            // A browser would cut this text and show three dots. On paper it wraps, so that nothing is lost.
+            if (style.WhiteSpace == WhiteSpaceKind.NoWrap && declarations.Exists(item => item.Property == "text-overflow" && item.Value != "clip"))
+                style.WhiteSpace = WhiteSpaceKind.Normal;
             // Floating elements and the items of a flex container are blocks, and only pictures have a size in the middle of a text.
             if (style.IsInline && (style.Float != FloatKind.None || parent.Display == DisplayKind.Flex)) style.Display = DisplayKind.Block;
             if (style.Display == DisplayKind.Inline && node.Name != "img") style.Width = style.MinWidth = style.MaxWidth = style.Height = Length.Auto;
@@ -117,7 +120,9 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                 if (child.IsText) child.Style = style;
                 else Resolve(child, style);
             }
-            if (style.GridColumns != null) ArrangeGrid(node, style.GridColumns);
+            string? columns = style.GridColumns;
+            style.GridColumns = null; // only the table that is built from the grid has them
+            if (columns != null && style.Display == DisplayKind.Block) ArrangeGrid(node, columns);
         }
 
         /// <summary>Takes over custom properties such as <c>--color: #000</c> and fills them in where var(--color) stands.</summary>
@@ -148,7 +153,7 @@ ph-box { border: 1px solid; padding: 2px 6px }";
         /// Paper without an end has no positions. What an author puts at the right edge floats there, and other text at least keeps its
         /// distance, because "2" and "12,50" without a blank would read as another amount.
         /// </summary>
-        private static void SetPosition(ComputedStyle style, List<CssDeclaration> declarations)
+        private void SetPosition(ComputedStyle style, List<CssDeclaration> declarations)
         {
             string Last(string property)
             {
@@ -160,7 +165,12 @@ ph-box { border: 1px solid; padding: 2px 6px }";
 
             string position = Last("position");
             if ((position != "absolute" && position != "fixed") || style.Float != FloatKind.None) return;
-            if (Last("right") != "auto" && Last("left") == "auto") style.Float = FloatKind.Right;
+            if (Last("right") != "auto" && Last("left") == "auto")
+            {
+                style.Float = FloatKind.Right;
+                if (TryLength(style, Last("right"), out Length distance)) style.Right = distance.Resolve(_viewport);
+                if (style.MarginRight.Resolve(1) == 0) style.MarginRight = Length.Pixels(Math.Min(style.Right, style.FontSize / 2));
+            }
             else if (style.IsInline && style.MarginLeft.Resolve(1) == 0) style.MarginLeft = Length.Pixels(style.FontSize / 2);
         }
 

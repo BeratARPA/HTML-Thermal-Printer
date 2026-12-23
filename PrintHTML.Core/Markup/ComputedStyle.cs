@@ -112,6 +112,7 @@ namespace PrintHTML.Core.Markup
         public bool CollapseBorders;
         public double BorderSpacing;
         public FloatKind Float;
+        public double Right;                                   // of a float that the author has placed: its distance to the right edge
         public bool Clear;
         public JustifyKind Justify;
         public JustifyKind AlignItems;                         // only of a flex column; Start also stands for the default, which fills the width

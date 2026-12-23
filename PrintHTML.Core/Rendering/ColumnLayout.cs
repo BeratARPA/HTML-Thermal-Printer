@@ -15,10 +15,15 @@ namespace PrintHTML.Core.Rendering
             Width = Length.Auto;
             Margins = 0;
             Grow = 0;
+            Number = 0;
         }
 
         public double Min;
         public double Max;
+
+        /// <summary>The longest word with a digit; 0 when there is none. Part of an amount reads like another amount, so these are cut last.</summary>
+        public double Number;
+
         public Length Width;
 
         /// <summary>The margins at both sides. <see cref="Min"/> and <see cref="Max"/> contain them, <see cref="Width"/> does not.</summary>
@@ -74,7 +79,7 @@ namespace PrintHTML.Core.Rendering
         /// <summary>
         /// The preferred widths. When they need more than there is, first the empty room goes that columns with a width of their own have.
         /// Then the widest columns give way, so that prices and quantities stay in one piece. When not even the longest words fit,
-        /// these are cut in the same way.
+        /// these are cut in the same way, words with digits last.
         /// </summary>
         public static double[] Fit(IReadOnlyList<ColumnSize> columns, double available)
         {
@@ -92,7 +97,8 @@ namespace PrintHTML.Core.Rendering
             if (least.Sum() > available)
             {
                 most = least;
-                least = new double[most.Length];
+                least = columns.Select(column => column.Number).ToArray();
+                if (least.Sum() > available) least = new double[most.Length];
             }
 
             // Look for the limit at which all columns together are as wide as they may be.
@@ -112,6 +118,8 @@ namespace PrintHTML.Core.Rendering
         /// <param name="shares">How strongly each column grows, 0 = not at all.</param>
         public static void Grow(double[] widths, IReadOnlyList<ColumnSize> columns, double[] shares, double available)
         {
+            if (available - widths.Sum() < 0.01) return; // Fit had to make the columns narrower, what is left is a rounding error
+
             // "flex: 1" starts at zero, not at the width of the content.
             double Start(int i) => columns[i].Width.IsAuto ? columns[i].Max : columns[i].Width.Resolve(available) + columns[i].Margins;
 

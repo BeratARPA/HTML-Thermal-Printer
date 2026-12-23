@@ -148,6 +148,23 @@ namespace PrintHTML.Tests
             Assert.True(layout["Quantity"].Right <= layout["A name"].Left);
         }
 
+        [Theory]
+        [InlineData("<div style='display:flex'><div style='flex:1'>Kraftfahrzeughaftpflichtversicherungsbeitrag</div><div>1.548,00</div></div>")]
+        [InlineData("<div style='display:flex'><div style='flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>Menemen (sucuklu, kasarli) buyuk porsiyon</div><div>1.548,00</div></div>")]
+        [InlineData("<div style='display:flex'><div style='width:28px'>3</div><div style='flex:1'>Schokoladenkuchenstueckchen</div><div style='width:60px;text-align:right'>1.548,00</div></div>")]
+        [InlineData("<div style='display:flex;justify-content:space-between'><span>SKU-00012-RED-XL-2026-WITH-A-SPECIAL-EDITION-EU</span><span>1.548,00</span></div>")]
+        [InlineData("<table><tr><td>Chicken with rice, salad, extra large</td><td style='display:flex;justify-content:space-between'><span>2</span><span>1.548,00</span></td></tr></table>")]
+        public void A_long_word_never_pushes_the_price_off_the_paper(string markup)
+        {
+            foreach (double width in new[] { 181, Paper })
+            {
+                Layout layout = Layout.Of(markup, width);
+                Assert.Contains(layout.Lines, line => line.EndsWith("  1.548,00", StringComparison.Ordinal));
+                Near(width, layout["1.548,00"].Right, 1.5);
+                Assert.DoesNotContain(layout.Lines, line => line == "0" || line == "00");
+            }
+        }
+
         [Fact]
         public void Items_below_each_other_can_be_centered_and_have_gaps()
         {
@@ -215,6 +232,59 @@ namespace PrintHTML.Tests
             Assert.Equal(new[] { "Tea  1  9,50", "Cake  1  9,50" }, Layout.Of(row.Replace("#", "Tea") + row.Replace("#", "Cake")).Lines);
         }
 
+        [Fact]
+        public void Text_continues_below_a_logo_as_soon_as_a_word_has_no_room_beside_it()
+        {
+            string address = "<div style='font:12px Arial'><img src=# width=90 style='float:left;margin-right:10px'><b>Restaurant Sonnenschein</b><br>Hauptstr. 12<br>info@sonnenschein.example</div>";
+            Layout layout = Layout.Of(address.Replace("#", Logo), 181);
+            Assert.Equal(new[] { "Restaurant Sonnenschein", "Hauptstr. 12", "info@sonnenschein.example" }, layout.Lines);
+            Assert.True(layout["Restaurant"].Baseline > Assert.Single(layout.Pictures).Bottom);
+
+            // The words of the first two lines have room beside a smaller one.
+            layout = Layout.Of(address.Replace("#", Logo).Replace("90", "60"), 181);
+            Assert.Equal(new[] { "Restaurant", "Sonnenschein", "Hauptstr. 12", "info@sonnenschein.example" }, layout.Lines);
+            Assert.True(layout["Hauptstr."].Baseline < Assert.Single(layout.Pictures).Bottom);
+            Near(0, layout["info@"].Left);
+
+            // Blanks between the floats are no text, and many small floats share a line.
+            string floats = string.Concat(Enumerable.Range(0, 10).Select(i => "<i style='float:left;width:10%'>" + i + "</i>\n"));
+            Assert.Single(Layout.Of("<div>" + floats + "</div>").Lines);
+        }
+
+        [Theory]
+        [InlineData("<div><span style='float:right'>12,50</span><span style='border:1px solid'>Special offer: buy two and get one now</span></div>", "now")]
+        [InlineData("<div><b style='background:#000;color:#fff;padding:0 4px'>TAKE AWAY - ORDER NO 1234 - JOHN DOE</b><span style='float:right'>12,50</span></div>", "DOE")]
+        public void A_framed_text_beside_a_price_wraps(string markup, string end)
+        {
+            Layout layout = Layout.Of(markup);
+            Assert.EndsWith(end, layout.Lines.Last());
+            Near(Paper, layout["12,50"].Right);
+            Assert.All(layout.Shapes, shape => Assert.True(shape.Right < layout["12,50"].Left));
+        }
+
+        [Theory]
+        [InlineData("<div style='position:relative'>Rye<span style='position:absolute;right:100px'>2</span><span style='position:absolute;right:55px'>3.50</span><span style='position:absolute;right:0'>7.00</span></div>")]
+        [InlineData("<div style='position:relative'>Rye<span style='position:absolute;right:0'>7.00</span><span style='position:absolute;right:55px'>3.50</span><span style='position:absolute;right:100px'>2</span></div>")]
+        public void Texts_that_were_placed_keep_their_order(string markup)
+        {
+            Layout layout = Layout.Of(markup);
+            Assert.Equal("Rye  2  3.50  7.00", layout.Text);
+            Near(Paper, layout["7.00"].Right);
+        }
+
+        [Theory]
+        [InlineData("<div>\nCoffee<R>3,50<br>Tea<R>2,50<br>Juice<R>4,50</div>")]
+        [InlineData("<div>Coffee<R>3,50<br>Tea<R>2,50<br>Juice<R>4,50</div>")]
+        [InlineData("<div>Coffee<R>3,50\nTea<R>2,50\nJuice<R>4,50</div>")]
+        [InlineData("<pre>\nCoffee<R>3,50\nTea<R>2,50\nJuice<R>4,50\n</pre>")]
+        [InlineData("<div><b>Coffee<R>3,50</b><br>Tea<R><b>2,50<br></b>Juice<R>4,50</div>")]
+        public void A_line_break_ends_what_stands_at_the_right(string markup)
+        {
+            Layout layout = Layout.Of(markup);
+            Assert.Equal(new[] { "Coffee  3,50", "Tea  2,50", "Juice  4,50" }, layout.Lines);
+            foreach (string price in new[] { "3,50", "2,50", "4,50" }) Near(Paper, layout[price].Right);
+        }
+
         // ---------------------------------------------------------------- boxes in a line of text
 
         [Theory]
@@ -276,6 +346,39 @@ namespace PrintHTML.Tests
             Assert.DoesNotContain(layout.Shapes, shape => shape.Width > 60);
         }
 
+        [Theory]
+        [InlineData("<div>Table 4 <span style='border:1px solid;padding:2px'><b style='background:#000;color:#fff;padding:0 4px'>TAKE AWAY</b></span></div>")]
+        [InlineData("<div>Table 4 <span style='border:1px solid;padding:2px'><span style='border:1px solid;padding:2px'>TAKE AWAY</span></span></div>")]
+        [InlineData("<div>Table 4 <span style='display:inline-block;border:1px solid'><span style='display:inline-block'>TAKE AWAY</span></span></div>")]
+        [InlineData("<div>Table 4 <span style='display:inline-block;border:1px solid'><span style='display:inline-block'>TAKE</span> <span style='display:inline-block'>AWAY</span></span></div>")]
+        public void A_box_in_a_box_keeps_its_text(string markup)
+        {
+            Layout layout = Layout.Of(markup);
+            Assert.Equal("Table 4 TAKE AWAY", layout.Text.Replace("  ", " "));
+        }
+
+        [Theory]
+        [InlineData("<span style='background:#000;color:#fff;padding:2px 8px'>12</span>", 20)]
+        [InlineData("<span style='display:inline-block;border:1px solid;padding:2px 8px'>12</span>", 34)] // it has the line height of its own
+        public void The_text_stands_in_the_middle_of_its_frame(string box, double height)
+        {
+            Layout layout = Layout.Of("<div style='font:14px Arial;line-height:2'>Table " + box + "</div>");
+            Rect frame = layout.Shapes.First(shape => shape.Height > 10);
+            Near(height, frame.Height, 1.5);
+            Near(layout["Table"].Baseline, layout["12"].Baseline, 0.5);
+            Near((frame.Top + frame.Bottom) / 2 + 6, layout["12"].Baseline, 3); // the middle of the digits
+        }
+
+        [Theory]
+        [InlineData("<div style='width:300px;margin:20px;padding:15px;font:14px Arial'><div style='font-size:125%;padding-left:6em'>TOTAL<span style='float:right'>$ 1,523.75</span></div></div>", "1,523.75")]
+        [InlineData("<div style='padding:0 40px;border:2px solid;font:bold 30px Arial'>1.523,75</div>", "1.523,75")]
+        public void Padding_gives_way_before_words_are_cut(string markup, string amount)
+        {
+            Layout layout = Layout.Of(markup, 181);
+            Assert.Contains(layout.Lines, line => line.EndsWith(amount, StringComparison.Ordinal));
+            Assert.InRange(layout[amount].Right, 0, 181);
+        }
+
         [Fact]
         public void An_empty_box_is_a_line_to_sign_on()
         {
@@ -283,6 +386,10 @@ namespace PrintHTML.Tests
             Assert.Contains(layout.Shapes, shape => shape.Width > 118 && shape.Width < 122);
             layout = Layout.Of("<div><span style='display:inline-block;width:12px;height:12px;border:1px solid'></span> paid</div>");
             Assert.True(layout["paid"].Left > 14);
+
+            // Alone in its line it leaves room to write.
+            layout = Layout.Of("<div>Name: <span style='display:inline-block;width:250px;border-bottom:1px solid #000'></span></div>");
+            Assert.True(layout.Shapes.Single(shape => shape.Width > 200).Bottom - layout["Name:"].Baseline > 10);
         }
 
         [Fact]

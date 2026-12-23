@@ -85,7 +85,8 @@ namespace PrintHTML.Core.Rendering
 
             min = Math.Max(min, style.MinWidth.Resolve(0));
             double margins = style.MarginLeft.Resolve(0) + style.MarginRight.Resolve(0);
-            return new ColumnSize(min + margins, Math.Max(min, max) + margins) { Margins = margins };
+            double number = size.Number > 0 ? Math.Min(min, size.Number + insets) + margins : 0;
+            return new ColumnSize(min + margins, Math.Max(min, max) + margins) { Margins = margins, Number = number };
         }
 
         /// <summary>The distance between the left and right edge of an element and its content.</summary>
@@ -112,7 +113,7 @@ namespace PrintHTML.Core.Rendering
                 foreach (HtmlNode child in node.Children) AddNode(line, child);
             }
             line.End();
-            return _content[node] = new ColumnSize(line.Min, line.Max);
+            return _content[node] = new ColumnSize(line.Min, line.Max) { Number = line.Number };
         }
 
         private void AddNode(Line line, HtmlNode node)
@@ -184,7 +185,7 @@ namespace PrintHTML.Core.Rendering
         {
             double width = MeasureText(word, style);
             string[] parts = style.WhiteSpace == WhiteSpaceKind.NoWrap ? Array.Empty<string>() : Ideographs.Split(word);
-            if (parts.Length < 2) line.AddWord(width);
+            if (parts.Length < 2) line.AddWord(width, word.Any(char.IsDigit));
             else line.AddBox(new ColumnSize(Math.Min(width, Math.Max(2 * style.FontSize * style.Stretch, parts.Max(part => MeasureText(part, style)))), width));
         }
 
@@ -197,13 +198,17 @@ namespace PrintHTML.Core.Rendering
             ColumnSize[] items = FlexItems(node.Children).Select(item => MeasureBox(item)).ToArray();
             double gap = node.Name == "ph-row" ? CharacterWidth(node.Style) : node.Style.Gap;
             ColumnSize size = Sum(items, gap);
-            return node.Style.FlexWrap && items.Length > 0 ? new ColumnSize(items.Max(item => item.Min), size.Max) : size;
+            if (!node.Style.FlexWrap || items.Length == 0) return size;
+            return new ColumnSize(items.Max(item => item.Min), size.Max) { Number = items.Max(item => item.Number) };
         }
 
         private static ColumnSize Sum(IReadOnlyCollection<ColumnSize> columns, double gap)
         {
-            double gaps = gap * Math.Max(0, columns.Count - 1);
-            return new ColumnSize(columns.Sum(column => column.Min) + gaps, columns.Sum(column => column.Width.IsPercent ? column.Max : column.Preferred(0)) + gaps);
+            double gaps = gap * Math.Max(0, columns.Count - 1), number = columns.Sum(column => column.Number);
+            return new ColumnSize(columns.Sum(column => column.Min) + gaps, columns.Sum(column => column.Width.IsPercent ? column.Max : column.Preferred(0)) + gaps)
+            {
+                Number = number > 0 ? number + gaps : 0
+            };
         }
 
         /// <summary>
@@ -344,14 +349,20 @@ namespace PrintHTML.Core.Rendering
                 Thickness insets = CellPadding(grid, cell);
                 double inset = insets.Left + insets.Right + grid.VerticalBorder(cell.Column, cell.Row).Width + Slack;
                 if (cell.EndColumn == grid.ColumnCount) inset += grid.VerticalBorder(cell.EndColumn, cell.Row).Width;
-                ColumnSize content = MeasureContent(cell.Node);
+                // A cell with "display: flex" is a box inside the cell.
+                ColumnSize content = cell.Node.IsText || IsCell(cell) ? MeasureContent(cell.Node) : MeasureBox(cell.Node, ofContent: true);
                 double least = IsCell(cell) ? cell.Node.Style.MinWidth.Resolve(0) : 0;
                 Spread(columns, cell, Math.Max(least, content.Min + inset), (ref ColumnSize column) => ref column.Min);
                 Spread(columns, cell, Math.Max(least, content.Max + inset), (ref ColumnSize column) => ref column.Max);
+                if (content.Number > 0) Spread(columns, cell, content.Number + inset, (ref ColumnSize column) => ref column.Number);
 
                 if (cell.ColumnSpan == 1 && IsCell(cell)) columns[cell.Column].Width = Prefer(columns[cell.Column].Width, cell.Node.Style.Width);
             }
-            for (int i = 0; i < columns.Length; i++) columns[i].Max = Math.Max(columns[i].Min, columns[i].Max);
+            for (int i = 0; i < columns.Length; i++)
+            {
+                columns[i].Max = Math.Max(columns[i].Min, columns[i].Max);
+                columns[i].Number = Math.Min(columns[i].Min, columns[i].Number);
+            }
             return _columns[grid] = columns;
         }
 
@@ -492,17 +503,22 @@ namespace PrintHTML.Core.Rendering
         private sealed class Line
         {
             private double _width, _word, _space, _glue;
+            private bool _hasDigit;
 
             /// <summary>The longest word.</summary>
             public double Min { get; private set; }
 
+            /// <summary>The longest word with a digit.</summary>
+            public double Number { get; private set; }
+
             /// <summary>The longest line.</summary>
             public double Max { get; private set; }
 
-            public void AddWord(double width)
+            public void AddWord(double width, bool hasDigit = false)
             {
                 _word += _glue + width;
                 _glue = 0;
+                _hasDigit |= hasDigit;
             }
 
             /// <summary>A space where the line must not wrap.</summary>
@@ -531,6 +547,7 @@ namespace PrintHTML.Core.Rendering
                 _width += _space + size.Max;
                 _space = 0;
                 Min = Math.Max(Min, size.Min);
+                Number = Math.Max(Number, size.Number);
             }
 
             public void EndWord()
@@ -538,7 +555,9 @@ namespace PrintHTML.Core.Rendering
                 if (_word <= 0) return;
                 _width += _space + _word;
                 Min = Math.Max(Min, _word);
+                if (_hasDigit) Number = Math.Max(Number, _word);
                 _space = _word = _glue = 0;
+                _hasDigit = false;
             }
 
             public void End()

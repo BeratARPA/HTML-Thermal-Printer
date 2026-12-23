@@ -393,6 +393,9 @@ namespace PrintHTML.Tests
             Assert.Equal(new[] { "Item  Qty  Total", "Tea  2  1.250,00", "all" }, layout.Lines);
             Near(layout["Qty"].Left, layout["2"].Left);
             Near(Paper, layout["1.250,00"].Right);
+            layout = Layout.Of("<table style=\"grid-template-columns:auto\"><tr><td></td><td>12,50</td></tr></table>"); // no grid, the word has no meaning here
+            Assert.Equal("12,50", layout.Text);
+
             layout = Layout.Of("<div style=\"display:grid;grid-template-columns:repeat(4,1fr)\"><i>1</i><i>2</i><i>3</i><i>4</i></div>");
             Near(Paper * 0.75, layout["4"].Left);
         }

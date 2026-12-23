@@ -148,9 +148,6 @@ namespace PrintHTML.Core.Markup
         /// <summary>Handles the line at the current position if it is a receipt line rather than HTML.</summary>
         private bool ReadLine(bool plainText)
         {
-            int part = _open.FindIndex(node => node.Name == "ph-part"); // from a <R> in the line above
-            if (part > 0) CloseTo(part);
-
             int end = LineEnd();
             int next = SkipBlanks(_pos, end);
             var tags = new List<LineTag>();
@@ -474,10 +471,21 @@ namespace PrintHTML.Core.Markup
             if (end < 0) end = _text.Length;
             int newLine = _text.IndexOf('\n', _pos, end - _pos);
             if (newLine >= 0) end = newLine + 1; // stop there, a line tag may follow
+            if (newLine == _pos) CloseRightPart();
+            else if (newLine > 0 && RightPart > 0) end = newLine;
 
             string text = _text.Substring(_pos, end - _pos);
             _pos = end;
             AddText(HtmlEntities.Decode(text));
+        }
+
+        /// <summary>The place of the element that holds what a &lt;R&gt; in the middle of HTML puts at the right edge.</summary>
+        private int RightPart => _open.FindIndex(node => node.Name == "ph-part");
+
+        /// <summary>Such a part ends with its line.</summary>
+        private void CloseRightPart()
+        {
+            if (RightPart > 0) CloseTo(RightPart);
         }
 
         private void AddText(string text)
@@ -542,6 +550,7 @@ namespace PrintHTML.Core.Markup
 
             _pos = pos;
             CloseImplied(node.Name);
+            if (node.Name == "br") CloseRightPart();
             if (RawTextElements.Contains(node.Name))
             {
                 if (!selfClosing) ReadRawText(node);

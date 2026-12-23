@@ -72,8 +72,20 @@ namespace PrintHTML.Core.Rendering
         /// <summary>The paragraph that is being written.</summary>
         public ParagraphBuilder Text { get; }
 
+        /// <summary>True inside a box in a line of text. There is only room for one paragraph, blocks would be lost.</summary>
+        public bool IsInlineBox { get; set; }
+
+        /// <summary>The texts, pictures and boxes of the current line that nobody has measured yet.</summary>
+        public List<HtmlNode> Line { get; } = new List<HtmlNode>();
+
+        /// <summary>The width of the longest word in the measured part of the current line.</summary>
+        public double LongestWord { get; set; }
+
         /// <summary>Floating elements that belong to the current line.</summary>
         public List<HtmlNode> Floats { get; } = new List<HtmlNode>();
+
+        /// <summary>The width of the floats, each with a blank beside it.</summary>
+        public double FloatWidth { get; set; }
 
         /// <summary>The height that is left beside the floats for more lines.</summary>
         public double FloatRoom { get; set; }
@@ -94,6 +106,13 @@ namespace PrintHTML.Core.Rendering
 
         /// <summary>True until the first block arrives.</summary>
         public bool IsEmpty { get; private set; } = true;
+
+        /// <summary>Forgets what stood in the line before.</summary>
+        public void StartLine()
+        {
+            Line.Clear();
+            LongestWord = 0;
+        }
 
         public void Add(Block block)
         {

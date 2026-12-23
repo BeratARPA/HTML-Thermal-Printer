@@ -155,6 +155,7 @@ namespace PrintHTML.Tests
         [InlineData("--serve", "receipt.html")]
         [InlineData("--culture", "turkish")]
         [InlineData("--culture", "tr-TRR")]
+        [InlineData("--culture", "en_GB")] // modern .NET would take it for English with American dates
         [InlineData("--allow", "pos.example.com")]
         [InlineData("--allow", "file:///C:/page.html")]
         [InlineData("--allow", "null")]

@@ -61,19 +61,16 @@ namespace PrintHTML
             string content = isFile ? ContentFile.Read(line.File!) : ContentFile.ReadStandardInput();
             // An absolute path, because the current folder changes, for example with the file dialogs of the window.
             line.Options.BaseDirectory = isFile ? Path.GetDirectoryName(Path.GetFullPath(line.File!)) : Environment.CurrentDirectory;
-            if (line.DataFile != null)
-            {
-                string data = ContentFile.Read(line.DataFile);
-                // Without this the receipt would be printed with nothing in the place of the values.
-                if (string.IsNullOrWhiteSpace(data)) throw new PrintException($"The file '{line.DataFile}' is empty.");
-                line.Options.Data = data;
-            }
-            line.Options.Data ??= new Dictionary<string, object?>(); // {{now}} works without data
+            if (line.DataFile != null) line.Options.Data = ContentFile.Read(line.DataFile);
             return content;
         }
 
         private static void Print(string content, CommandLine line)
         {
+            // Without this the receipt would be printed with nothing in the place of the values.
+            if (line.Options.Data is string data && string.IsNullOrWhiteSpace(data)) throw new PrintException($"The file '{line.DataFile}' is empty.");
+            line.Options.Data ??= new Dictionary<string, object?>(); // {{now}} works without data
+
             var service = new PrinterService();
             if (line.OutputFile == null)
             {

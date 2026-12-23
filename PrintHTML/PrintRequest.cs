@@ -95,11 +95,8 @@ namespace PrintHTML
                     else throw Wrong($"{name} has to be driver or escpos.");
                     break;
                 case "culture":
-                    string culture = Text(name, value);
-                    // GetCultureInfo alone is not enough: Windows 10 and later make up a culture for every unknown name.
-                    if (!CultureInfo.GetCultures(CultureTypes.AllCultures).Any(known => known.Name.Equals(culture, StringComparison.OrdinalIgnoreCase)))
-                        throw Wrong($"{name} has to be the name of a language and a country, for example tr-TR.");
-                    Options.Culture = CultureInfo.GetCultureInfo(culture);
+                    Options.Culture = CommandLine.FindCulture(Text(name, value))
+                        ?? throw Wrong($"{name} has to be the name of a language and a country, for example tr-TR.");
                     break;
             }
         }

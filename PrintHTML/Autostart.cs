@@ -19,21 +19,18 @@ namespace PrintHTML
             {
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(Key)!)
                 {
-                    if (value) key.SetValue(Name, Command);
+                    if (value) key.SetValue(Name, Command(Environment.GetCommandLineArgs().Skip(1).ToArray()));
                     else key.DeleteValue(Name, throwOnMissingValue: false);
                 }
             }
         }
 
         /// <summary>A service that was started from a command line starts the same way again, any other one with the saved settings.</summary>
-        private static string Command
+        /// <param name="arguments">What this program was started with.</param>
+        internal static string Command(string[] arguments)
         {
-            get
-            {
-                string[] arguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
-                bool isService = arguments.Contains("--serve", StringComparer.OrdinalIgnoreCase);
-                return CommandText.Program + " " + (isService ? string.Join(" ", arguments.Select(CommandText.Quote)) : "--serve");
-            }
+            bool isService = CommandLine.Parse(arguments).Kind == CommandKind.Serve;
+            return CommandText.Program + " " + (isService ? string.Join(" ", arguments.Select(CommandText.Quote)) : "--serve");
         }
     }
 }

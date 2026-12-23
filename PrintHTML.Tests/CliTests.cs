@@ -187,9 +187,9 @@ namespace PrintHTML.Tests
             Assert.Equal(1, exitCode);
             Assert.Contains("line 1, column 12", message);
 
-            (exitCode, message) = Run(_file, "--data", Save("empty.json", "\r\n"), "--output", Path.Combine(_folder, "a.png"));
-            Assert.Equal(1, exitCode); // otherwise the receipt would be printed without its values
-            Assert.EndsWith("empty.json' is empty.", message);
+            string empty = Save("empty.json", "\r\n");
+            Assert.Equal((1, $"The file '{empty}' is empty."), Run(_file, "--data", empty, "--output", Path.Combine(_folder, "a.png")));
+            Assert.Equal((1, "no desktop"), Run(_file, "--data", empty, "--preview")); // the values can be written in the window
 
             (exitCode, message) = Run(_file, "--output", Path.Combine(_folder, "no such folder", "a.png"));
             Assert.Equal(1, exitCode);

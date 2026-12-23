@@ -199,21 +199,32 @@ namespace PrintHTML
 
         private CultureInfo? Culture(string name)
         {
+            CultureInfo? culture = FindCulture(name);
+            if (culture == null) Fail($"--culture needs a name such as tr-TR or en-US, not '{name}'.");
+            return culture;
+        }
+
+        /// <summary>
+        /// Null when there is no such language. GetCultureInfo(name) alone would not notice a typing error, because Windows 10 makes a culture
+        /// out of every name.
+        /// </summary>
+        internal static CultureInfo? FindCulture(string name)
+        {
+#if NET
+            // The list of all cultures does not help here: modern .NET knows zh-CN too, but lists only zh-Hans-CN.
+            if (name.IndexOf('_') >= 0) return null; // en_GB would be English in the sort order GB, with American dates
             try
             {
-                // Windows 10 makes a culture out of every name, so GetCultureInfo(name) alone would not notice a typing error.
-#if NET
                 return CultureInfo.GetCultureInfo(name, predefinedOnly: true);
-#else
-                if (CultureInfo.GetCultures(CultureTypes.AllCultures).Any(culture => Same(culture.Name, name))) return CultureInfo.GetCultureInfo(name);
-#endif
             }
             catch (CultureNotFoundException)
             {
-                // reported below
+                return null;
             }
-            Fail($"--culture needs a name such as tr-TR or en-US, not '{name}'.");
-            return null;
+#else
+            bool exists = CultureInfo.GetCultures(CultureTypes.AllCultures).Any(culture => Same(culture.Name, name));
+            return exists ? CultureInfo.GetCultureInfo(name) : null;
+#endif
         }
 
         private void Allow(string page)

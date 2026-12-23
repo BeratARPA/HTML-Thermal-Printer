@@ -22,6 +22,19 @@ namespace PrintHTML.Tests
             Assert.True(System.IO.File.Exists(program), program);
         }
 
+        [Theory]
+        [InlineData("--serve", "9200", "--token", "two words")]
+        [InlineData("--serve=9200", "--token", "two words")]
+        [InlineData("--SERVE", "--printer", "Kitchen")]
+        public void A_service_starts_with_Windows_the_way_it_was_started(params string[] arguments)
+            => Assert.Equal(arguments, Split(Autostart.Command(arguments)).Skip(1));
+
+        [Theory]
+        [InlineData]
+        [InlineData("--preview", "receipt.html")]
+        public void Other_services_start_with_the_saved_settings(params string[] arguments)
+            => Assert.Equal(new[] { "--serve" }, Split(Autostart.Command(arguments)).Skip(1));
+
         private static string[] Split(string commandLine)
         {
             IntPtr list = CommandLineToArgvW(commandLine, out int count);

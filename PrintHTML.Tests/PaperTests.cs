@@ -53,7 +53,8 @@ namespace PrintHTML.Tests
             Paper paper = Paper.Page(a4, 80, 203), preview = paper.WithoutRest(80);
             Assert.Equal(80 * Mm, preview.Width, 3);
             Assert.Equal(paper.ContentWidth, preview.ContentWidth, 3);
-            Assert.Equal(paper.Margin.Left, preview.Margin.Left);
+            Assert.Equal(preview.Margin.Left, preview.Margin.Right, 3);
+            Assert.Equal(preview.Margin.Left, preview.Margin.Top, 3);
             Assert.Same(paper, paper.WithoutRest(0)); // the receipt fills the page
 
             var roll = new DriverPage(80 * Mm, 297 * Mm, new Rect(4 * Mm, 0, 72 * Mm, 297 * Mm), 203);

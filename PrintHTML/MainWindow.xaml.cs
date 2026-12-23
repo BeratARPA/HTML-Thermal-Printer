@@ -93,11 +93,10 @@ namespace PrintHTML
             EscPosBox.IsChecked = _settings.EscPos;
             CutBox.IsChecked = _settings.Cut;
             SetZoom(_settings.Zoom);
-            if (_settings.Width >= MinWidth && _settings.Height >= MinHeight)
-            {
-                Width = Math.Min(_settings.Width, SystemParameters.WorkArea.Width);
-                Height = Math.Min(_settings.Height, SystemParameters.WorkArea.Height);
-            }
+            if (_settings.Width >= MinWidth && _settings.Height >= MinHeight) (Width, Height) = (_settings.Width, _settings.Height);
+            // The screens of tills are often small, and a part of the window that lies outside cannot be reached.
+            Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+            Height = Math.Min(Height, SystemParameters.WorkArea.Height);
             if (_settings.Maximized) WindowState = WindowState.Maximized;
         }
 

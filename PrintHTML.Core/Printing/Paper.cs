@@ -60,13 +60,13 @@ namespace PrintHTML.Core.Printing
             return new Paper(page.Width, page.Height, margin, dpi);
         }
 
-        /// <summary>The same paper for a preview: without the empty part at the right that is left on a page wider than the roll.</summary>
+        /// <summary>The same paper for a preview: when the page is wider than the roll, the preview shows the receipt in the middle of the roll.</summary>
         public Paper WithoutRest(double rollWidth)
         {
             double width = Math.Max(rollWidth * PixelsPerMillimetre, ContentWidth + 2 * Margin.Left);
             if (rollWidth <= 0 || width >= Width) return this;
-            var margin = new Thickness(Margin.Left, Margin.Top, width - Margin.Left - ContentWidth, Margin.Bottom);
-            return new Paper(width, Height, margin, Dpi);
+            double side = (width - ContentWidth) / 2;
+            return new Paper(width, Height, new Thickness(side, Math.Max(side, Margin.Top), side, Margin.Bottom), Dpi);
         }
 
         private static Paper Roll(double width, double printable, double dpi)

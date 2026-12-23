@@ -66,7 +66,7 @@ namespace PrintHTML.Core.Printing
             double width = Math.Max(rollWidth * PixelsPerMillimetre, ContentWidth + 2 * Margin.Left);
             if (rollWidth <= 0 || width >= Width) return this;
             double side = (width - ContentWidth) / 2;
-            return new Paper(width, Height, new Thickness(side, Math.Max(side, Margin.Top), side, Margin.Bottom), Dpi);
+            return new Paper(width, Height, new Thickness(side, Math.Max(side, Margin.Top), side, Math.Max(side, Margin.Bottom)), Dpi);
         }
 
         private static Paper Roll(double width, double printable, double dpi)

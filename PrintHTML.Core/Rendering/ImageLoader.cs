@@ -213,8 +213,11 @@ namespace PrintHTML.Core.Rendering
 
         private BitmapSource? Decode(byte[] data, out string? problem)
         {
+            // WPF keeps the stream as long as the image. Closed, a BufferedStream lets go of the file, which can be much larger than the image.
+            using var stream = new BufferedStream(new MemoryStream(data));
+
             // A small file can hold an image of many gigabytes. The size stands at its beginning and can be read without decoding the pixels.
-            BitmapFrame header = BitmapDecoder.Create(new MemoryStream(data),
+            BitmapFrame header = BitmapDecoder.Create(stream,
                 BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0];
             int width = header.PixelWidth, height = header.PixelHeight; // negative when they are too large for an int
             double reduction = Math.Min(1, (double)MaxWidth / width);
@@ -226,8 +229,7 @@ namespace PrintHTML.Core.Rendering
             }
             _pixels += reduced;
 
-            // The image keeps this stream. Closed, a BufferedStream lets go of the file, which can be much larger than the image.
-            using var stream = new BufferedStream(new MemoryStream(data));
+            stream.Position = 0;
             var image = new BitmapImage();
             image.BeginInit();
             image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile; // damaged profiles are common and would make the image unreadable

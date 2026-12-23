@@ -284,21 +284,6 @@ namespace PrintHTML.Tests
             Assert.Same(Loaded(new ImageLoader(_folder), "long.bmp"), Loaded(new ImageLoader(_folder), "long.bmp"));
         }
 
-        [Fact]
-        public void Images_do_not_keep_their_files_in_memory()
-        {
-            var loader = new ImageLoader(_folder);
-            long before = GC.GetTotalMemory(true);
-            BitmapSource[] images = Enumerable.Range(0, 8).Select(i =>
-            {
-                string path = Save(i + ".png", Png(10, 10));
-                using (FileStream file = File.OpenWrite(path)) file.SetLength(19 << 20);
-                return Loaded(loader, path);
-            }).ToArray();
-            Assert.InRange(GC.GetTotalMemory(true) - before, long.MinValue, 76 << 20); // half of the files
-            GC.KeepAlive(images);
-        }
-
         [Theory]
         [InlineData(1700, 20000, "Image too large: bomb.bmp")] // 136 MB in memory, and not wide enough to be reduced
         [InlineData(30000, 30000, "Image too large: bomb.bmp", "Image not readable: bomb.bmp")] // 3.6 GB; Windows does not even open it

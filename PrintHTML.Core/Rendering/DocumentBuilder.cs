@@ -254,8 +254,8 @@ namespace PrintHTML.Core.Rendering
             double available = parent.Width - left - right, width = available;
             if (!fillWidth)
             {
-                ColumnSize content = style.IsInline || style.Display == DisplayKind.Table ? _measurer.MeasureBox(node) : default;
-                double least = Math.Max(style.MinWidth.Resolve(parent.Width), content.Min - left - right); // of a table: its longest words
+                ColumnSize content = style.IsInline || style.Display == DisplayKind.Table || !style.Width.IsAuto ? _measurer.MeasureBox(node) : default;
+                double least = Math.Max(style.MinWidth.Resolve(parent.Width), content.Min - left - right); // at least its amounts stay whole
                 if (!style.Width.IsAuto) width = style.Width.Resolve(parent.Width);
                 else if (style.IsInline) width = content.Max - left - right + 0.1; // a box from a line of text that was too large for it
                 if (!style.MaxWidth.IsAuto) width = Math.Min(width, style.MaxWidth.Resolve(parent.Width));
@@ -619,8 +619,8 @@ namespace PrintHTML.Core.Rendering
         private void AddItemsInLine(List<HtmlNode> items, Flow flow, JustifyKind justify, double gap, bool wrap)
         {
             if (items.Count == 0) return;
-            List<List<HtmlNode>> lines = wrap ? SplitIntoLines(items, gap, flow.Width)
-                : items.Count == 2 && !WordsFit(items, gap, flow.Width) ? OneByOne(items)
+            List<List<HtmlNode>> lines = items.Count == 2 && !WordsFit(items, Math.Max(gap, _measurer.CharacterWidth(flow.Style)), flow.Width) ? OneByOne(items)
+                : wrap ? SplitIntoLines(items, gap, flow.Width)
                 : new List<List<HtmlNode>> { items };
 
             // An amount that found no room beside its text still stands at the right edge.
@@ -693,7 +693,7 @@ namespace PrintHTML.Core.Rendering
             double more = margins - size.Margins + 0.1; // percentages are only known here; the rest is for rounding in the text layout
             size.Min += more;
             size.Max += more;
-            if (size.Number > 0) size.Number += more;
+            size.Least += more;
             size.Margins = margins;
             if (item.IsText) return size;
             if (item.Style.MaxWidth.IsPercent) size.Max = Math.Max(size.Min, Math.Min(size.Max, item.Style.MaxWidth.Resolve(available) + margins));
@@ -710,24 +710,22 @@ namespace PrintHTML.Core.Rendering
             ColumnLayout.Grow(widths, sizes, items.Select(item => item.IsText ? 0 : item.Style.FlexGrow).ToArray(), available);
 
             double[] spaces = Spaces(items, justify, gap, Math.Max(0, available - widths.Sum()), flow.Style.IsRightToLeft);
-            KeepApart(items, sizes, widths, spaces, justify, flow.Style);
+            KeepApart(items, sizes, widths, spaces, justify, flow);
             AddRow(items.Select((item, i) => new Piece { Node = item, Space = spaces[i], Width = widths[i] }).ToList(), flow);
         }
 
         /// <summary>
         /// Leaves a blank between texts that touch each other as soon as a line gets full: "Fanta 33" and "12,50" must not read as "Fanta 3312,50".
-        /// The room comes from one of the two, so that the others stay where they are, or else from the widest column that has some.
         /// </summary>
-        private void KeepApart(List<HtmlNode> items, ColumnSize[] sizes, double[] widths, double[] spaces, JustifyKind justify, ComputedStyle style)
+        private void KeepApart(List<HtmlNode> items, ColumnSize[] sizes, double[] widths, double[] spaces, JustifyKind justify, Flow flow)
         {
-            bool mirrored = style.IsRightToLeft;
+            bool mirrored = flow.Style.IsRightToLeft;
             double[] stretch = Spaces(items, justify, 0, 1, mirrored);
             bool IsAsWideAsText(int i) => sizes[i].Width.IsAuto && (items[i].IsText || items[i].Style.FlexGrow == 0) && sizes[i].Max <= widths[i];
 
             // The empty room between the text of an item and one of its edges, for lines that begin at the left (or at the right when mirrored).
-            double Room(int i, bool atEnd)
+            double Room(int i, bool atEnd, double rest)
             {
-                double rest = Math.Max(0, widths[i] - sizes[i].Max);
                 if (items[i].IsText) return atEnd ? rest : 0;
                 bool atRight = atEnd != mirrored;
                 TextAlignment align = items[i].Style.TextAlign;
@@ -735,23 +733,35 @@ namespace PrintHTML.Core.Rendering
                 return (atRight ? insets.Right : insets.Left) + (align == TextAlignment.Center ? rest / 2 : (align == TextAlignment.Right) == atRight ? 0 : rest);
             }
 
+            double behind = flow.Width - widths.Sum() - spaces.Sum(), tooMuch = double.PositiveInfinity;
             for (int i = 1; i < items.Count; i++)
             {
                 if (!ContentMeasurer.MayMerge(items[i - 1], items[i])) continue;
-                double before = Room(i - 1, true), after = Room(i, false);
-                if (stretch[i] == 0 && IsAsWideAsText(i - 1) && (IsAsWideAsText(i) || after == 0)) continue; // the author has put them together
+                if (stretch[i] == 0 && IsAsWideAsText(i - 1) && (IsAsWideAsText(i) || Room(i, false, 1) == 0)) continue; // the author has put them together
 
-                double missing = _measurer.CharacterWidth(style) - before - spaces[i] - after;
-                if (missing <= 0) continue;
+                double before = Room(i - 1, true, Math.Max(0, widths[i - 1] - sizes[i - 1].Max)), after = Room(i, false, Math.Max(0, widths[i] - sizes[i].Max));
+                double missing = _measurer.CharacterWidth(flow.Style) - before - spaces[i] - after;
+                if (missing <= 0 || missing >= tooMuch) continue;
 
-                // Words that are whole stay whole. One that does not fit anyway may as well be cut a little earlier.
-                bool HasRoom(int c) => widths[c] - missing >= (widths[c] < sizes[c].Min ? 3 * missing : sizes[c].Min);
-                int narrower = new[] { i - 1, i }.Concat(Enumerable.Range(0, items.Count).OrderByDescending(c => widths[c])).Where(HasRoom).DefaultIfEmpty(-1).First();
-                if (narrower < 0) continue;
-                widths[narrower] -= missing;
+                // First all words stay whole, then at least the amounts. What does not fit anyway may as well be cut a little earlier.
+                int narrower = FindRoom(widths, i, c => widths[c] - missing >= sizes[c].Min);
+                if (narrower < 0 && behind < missing) narrower = FindRoom(widths, i, c => widths[c] - missing >= sizes[c].Least);
+                if (narrower < 0 && behind < missing) narrower = FindRoom(widths, i, c => widths[c] < sizes[c].Min && widths[c] > 4 * missing);
+
+                if (narrower >= 0) widths[narrower] -= missing;
+                else if (behind >= missing) behind -= missing;
+                else
+                {
+                    tooMuch = missing;
+                    continue;
+                }
                 spaces[i] += missing;
             }
         }
+
+        /// <summary>The column that can be narrower: one of the two at a place, so that the others stay where they are, or else the widest one that has room.</summary>
+        private static int FindRoom(double[] widths, int place, Func<int, bool> hasRoom)
+            => new[] { place - 1, place }.Concat(Enumerable.Range(0, widths.Length).OrderByDescending(c => widths[c])).Where(hasRoom).DefaultIfEmpty(-1).First();
 
         /// <summary>Divides the free room of a line as justify-content or automatic margins ask for.</summary>
         private static double[] Spaces(List<HtmlNode> items, JustifyKind justify, double gap, double free, bool mirrored)

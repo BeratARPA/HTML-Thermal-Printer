@@ -10,19 +10,21 @@ namespace PrintHTML.Core.Rendering
     {
         public ColumnSize(double min, double max)
         {
-            Min = min;
+            Min = Least = min;
             Max = Math.Max(min, max);
             Width = Length.Auto;
             Margins = 0;
             Grow = 0;
-            Number = 0;
         }
 
         public double Min;
         public double Max;
 
-        /// <summary>The longest word with a digit; 0 when there is none. Part of an amount reads like another amount, so these are cut last.</summary>
-        public double Number;
+        /// <summary>
+        /// What stays when not even the longest words fit: all of an amount, because part of it reads like another amount, and a few letters
+        /// of any other word.
+        /// </summary>
+        public double Least;
 
         public Length Width;
 
@@ -79,7 +81,7 @@ namespace PrintHTML.Core.Rendering
         /// <summary>
         /// The preferred widths. When they need more than there is, first the empty room goes that columns with a width of their own have.
         /// Then the widest columns give way, so that prices and quantities stay in one piece. When not even the longest words fit,
-        /// these are cut in the same way, words with digits last.
+        /// these are cut in the same way, amounts last.
         /// </summary>
         public static double[] Fit(IReadOnlyList<ColumnSize> columns, double available)
         {
@@ -97,7 +99,7 @@ namespace PrintHTML.Core.Rendering
             if (least.Sum() > available)
             {
                 most = least;
-                least = columns.Select(column => column.Number).ToArray();
+                least = columns.Select(column => column.Least).ToArray();
                 if (least.Sum() > available) least = new double[most.Length];
             }
 

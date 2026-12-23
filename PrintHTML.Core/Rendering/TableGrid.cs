@@ -49,7 +49,8 @@ namespace PrintHTML.Core.Rendering
 
             Rows = header.Concat(body).Concat(footer).Where(row => row.Cells.Count > 0).ToList();
             foreach (GridRow row in Rows) _slots.Add(Array.Empty<GridCell?>());
-            for (int i = 0; i < Rows.Count; i++) Place(i);
+            int widest = Rows.Select(row => row.Cells.Sum(node => Span(node, "colspan") is int span && span < MaxColumns ? span : 1)).DefaultIfEmpty().Max();
+            for (int i = 0; i < Rows.Count; i++) Place(i, widest);
             if (Cells.Count == 0) return;
 
             // colspan="10" in a table with three columns means all of them.
@@ -125,18 +126,26 @@ namespace PrintHTML.Core.Rendering
             }
         }
 
-        private void Place(int row)
+        /// <param name="widest">The number of columns in the longest row.</param>
+        private void Place(int row, int widest)
         {
-            int column = 0;
+            int column = 0, behind = Rows[row].Cells.Count;
             foreach (HtmlNode node in Rows[row].Cells)
             {
+                behind--;
                 while (CellAt(row, column) != null) column++;
                 if (column >= MaxColumns) break;
 
-                int columnSpan = Math.Min(Span(node, "colspan"), MaxColumns - column);
+                int columnSpan = Span(node, "colspan"), rowSpan = Math.Min(Span(node, "rowspan"), Rows.Count - row);
+                if (columnSpan == MaxColumns)
+                {
+                    // "All columns": the cells behind it and in the rows below need a place too.
+                    if (behind > 0) columnSpan = Math.Max(1, widest - column - behind);
+                    rowSpan = 1;
+                }
+                columnSpan = Math.Min(columnSpan, MaxColumns - column);
                 for (int i = 1; i < columnSpan; i++)
                     if (CellAt(row, column + i) != null) columnSpan = i;
-                int rowSpan = Math.Min(Span(node, "rowspan"), Rows.Count - row);
 
                 var cell = new GridCell(node, row, column, rowSpan, columnSpan);
                 Cells.Add(cell);

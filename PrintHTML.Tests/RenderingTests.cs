@@ -260,6 +260,18 @@ namespace PrintHTML.Tests
             Near(Paper, layout["12,50"].Right);
         }
 
+        [Fact]
+        public void Nothing_behind_or_below_a_cell_that_spans_all_columns_is_lost()
+        {
+            const string items = "<tr><td>Tea</td><td>1</td><td align=right>2,50</td></tr>";
+            Layout layout = Layout.Of("<table>" + items + "<tr><td colspan='100%'>TOTAL</td><td align=right>9,50</td></tr></table>");
+            Near(layout["Tea"].Left, layout["TOTAL"].Left);
+            Near(layout["2,50"].Right, layout["9,50"].Right);
+
+            layout = Layout.Of("<table><tr><td colspan='100%' rowspan=3>Title</td></tr>" + items + "</table>");
+            Assert.Equal(new[] { "Title", "Tea  1  2,50" }, layout.Lines);
+        }
+
         [Theory]
         [InlineData("<table width=0><tr><td>Product</td><td align=right>12,50</td></tr></table>")]
         [InlineData("<table width='100%'><tr><td width=400>Product</td><td width=200 align=right>12,50</td></tr></table>")]

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -107,21 +108,36 @@ namespace PrintHTML.Core.Rendering
             }
             if (kind == ImageSources.DataUri) return Decode(ReadDataUri(address), out problem);
 
-            FileInfo? file = null;
+            byte[]? data = null;
             string key = address;
             if (kind == ImageSources.LocalFiles)
             {
-                file = new FileInfo(Path.Combine(_baseDirectory, HasPrefix(address, "file:") ? new Uri(address).LocalPath : address));
+                var file = new FileInfo(Path.Combine(_baseDirectory, HasPrefix(address, "file:") ? new Uri(address).LocalPath : address));
                 problem = !file.Exists || file.Length == 0 ? "not found" // devices such as CON have no length, and reading them can block
                     : file.Length > MaxBytes ? "too large" : null;
                 if (problem != null) return null;
-                key = file.FullName + "|" + file.LastWriteTimeUtc.Ticks + "|" + file.Length;
+                data = File.ReadAllBytes(file.FullName);
+                key = ContentKey(data);
             }
 
             if (Cache.TryGet(key, out BitmapSource? image, out problem)) return image;
-            image = file != null ? Decode(File.ReadAllBytes(file.FullName), out problem) : Download(address, out problem);
+            image = data != null ? Decode(data, out problem) : Download(address, out problem);
             Cache.Add(key, image, problem);
             return image;
+        }
+
+        /// <summary>
+        /// Name, size and time of a file are not enough. Many programs write a new picture with the same name for every receipt, BMP files
+        /// are equally long when the pictures are equally large, and on some drives the time only changes every two seconds.
+        /// </summary>
+        private static string ContentKey(byte[] data)
+        {
+#if NETFRAMEWORK
+            using var algorithm = new SHA256Cng(); // the default one refuses to work on computers that only allow certified algorithms
+#else
+            using var algorithm = SHA256.Create();
+#endif
+            return Convert.ToBase64String(algorithm.ComputeHash(data));
         }
 
         private static bool IsData(string address) => HasPrefix(address, "data:");

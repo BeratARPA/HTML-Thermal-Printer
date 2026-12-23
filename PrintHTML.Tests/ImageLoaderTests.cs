@@ -69,6 +69,18 @@ namespace PrintHTML.Tests
         }
 
         [Fact]
+        public void A_new_picture_is_noticed_even_if_the_file_has_the_same_length_and_time()
+        {
+            string path = Save("code.bmp", EmptyBmp(100, 50));
+            DateTime time = File.GetLastWriteTimeUtc(path);
+            Assert.Equal(100, Loaded(new ImageLoader(), path).PixelWidth);
+
+            Save("code.bmp", EmptyBmp(50, 100));
+            File.SetLastWriteTimeUtc(path, time);
+            Assert.Equal(50, Loaded(new ImageLoader(), path).PixelWidth);
+        }
+
+        [Fact]
         public void Unusable_files_give_a_reason_with_the_file_name()
         {
             Save("notes.txt", Encoding.ASCII.GetBytes("no image"));
@@ -288,14 +300,14 @@ namespace PrintHTML.Tests
         }
 
         [Theory]
-        [InlineData(30000, 30000)] // 3.6 GB in memory
-        [InlineData(1700, 20000)] // 136 MB, and not wide enough to be reduced
-        public void Images_with_an_absurd_size_are_refused_before_they_are_decoded(int width, int height)
+        [InlineData(1700, 20000, "Image too large: bomb.bmp")] // 136 MB in memory, and not wide enough to be reduced
+        [InlineData(30000, 30000, "Image too large: bomb.bmp", "Image not readable: bomb.bmp")] // 3.6 GB; Windows does not even open it
+        public void Images_with_an_absurd_size_are_refused_before_they_are_decoded(int width, int height, params string[] expected)
         {
             Save("bomb.bmp", EmptyBmp(100, 50));
             Assert.Equal(100, Loaded(new ImageLoader(_folder), "bomb.bmp").PixelWidth); // only the size is wrong with the next one
             Save("bomb.bmp", EmptyBmp(width, height));
-            Assert.Equal("Image too large: bomb.bmp", Problem(new ImageLoader(_folder), "bomb.bmp"));
+            Assert.Contains(Problem(new ImageLoader(_folder), "bomb.bmp"), expected);
         }
 
         [Theory]

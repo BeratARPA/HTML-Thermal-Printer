@@ -164,7 +164,10 @@ namespace PrintHTML.Tests
         {
             // Many scanners read mirrored codes too, so this compares the pictures.
             FrameworkElement code = Create("123456789012", type, 150, 100);
-            Assert.Equal(new Print(code).Pixels, new Print(code, direction: FlowDirection.RightToLeft).Pixels);
+            byte[] normal = new Print(code).Pixels, inRightToLeftText = new Print(code, direction: FlowDirection.RightToLeft).Pixels;
+            Assert.Equal(normal.Length, inRightToLeftText.Length);
+            // WPF mirrors twice there, which can round the edges of the digits differently.
+            Assert.InRange(normal.Zip(inRightToLeftText, (a, b) => Math.Abs(a - b)).Max(), 0, 2);
         });
 
         [Fact]

@@ -478,21 +478,43 @@ namespace PrintHTML.Tests
         public void A_port_that_does_not_exist_is_a_readable_error(int port)
             => Assert.Contains(" " + port, Assert.Throws<PrintException>(new PrintServer(new PrintServerOptions { Port = port }).Start).Message);
 
+        /// <summary>Windows refuses some of these, others it allows.</summary>
+        [Theory]
+        [InlineData("127.0.0.1", false)]
+        [InlineData("127.0.0.1", true)]
+        [InlineData("0.0.0.0", false)]
+        [InlineData("0.0.0.0", true)]
+        public async Task No_other_program_can_receive_what_is_meant_for_the_printer(string address, bool byForce)
+        {
+            int port = PortOf(Start());
+            using (var other = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp))
+            {
+                if (byForce) other.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                Exception? refused = Record.Exception(() =>
+                {
+                    other.Bind(new IPEndPoint(IPAddress.Parse(address), port));
+                    other.Listen(10);
+                });
+
+                if (refused != null) Assert.IsType<SocketException>(refused);
+                for (int i = 0; i < 5; i++) Assert.StartsWith("200 ", await Read(await _client.GetAsync("http://127.0.0.1:" + port + "/")));
+            }
+        }
+
         [Fact]
-        public async Task The_port_is_free_again_after_the_service_has_stopped()
+        public async Task Clients_that_keep_their_connections_open_do_not_delay_the_end_and_the_next_start()
         {
             PrintServer server = Start();
-            int port = PortOf(server);
             using (TcpClient idle = Connect(server), answered = Connect(server))
             {
+                // After this answer the service knows both connections.
                 Assert.StartsWith("HTTP/1.1 200 ", Send(answered, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"));
-                server.Dispose();
 
-                // Both clients still keep their end open. As long as something is left of such a connection, the port is in use for Windows.
-                bool IsLeft() => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections()
-                    .Any(connection => connection.LocalEndPoint.Port == port && connection.State != TcpState.TimeWait);
-                Assert.True(SpinWait.SpinUntil(() => !IsLeft(), 1000));
-                Start(options => options.Port = port);
+                var watch = Stopwatch.StartNew();
+                server.Dispose();
+                Assert.InRange(watch.Elapsed.TotalSeconds, 0, 2);
+
+                Start(options => options.Port = PortOf(server));
                 Assert.StartsWith("200 ", await Read(await _client.GetAsync("/")));
             }
         }
@@ -549,21 +571,6 @@ namespace PrintHTML.Tests
                 Assert.Contains(Json.Quote(Assert.Single(_finished).Error), answer);
                 await AsyncPrintTask.RunAsync(() => { });
                 Assert.Equal(0, _printer.WaitingJobs);
-            }
-        }
-
-        [Fact]
-        public void Idle_connections_do_not_delay_the_end_of_the_service()
-        {
-            PrintServer server = Start();
-            using (TcpClient idle = Connect(server), other = Connect(server))
-            {
-                // After this answer the service knows both connections. The other client has ended its side, so only the idle one could cause a delay.
-                Assert.StartsWith("HTTP/1.1 200 ", Send(other, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", () => other.Client.Shutdown(SocketShutdown.Send)));
-
-                var watch = Stopwatch.StartNew();
-                server.Dispose();
-                Assert.InRange(watch.Elapsed.TotalSeconds, 0, 2);
             }
         }
 

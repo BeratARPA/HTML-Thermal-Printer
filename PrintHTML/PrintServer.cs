@@ -18,7 +18,7 @@ namespace PrintHTML
     {
         private const int MaxConnections = 32;
         private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(10);
-        private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
         private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(3);
 
         private readonly PrintServerOptions _options;
@@ -50,8 +50,9 @@ namespace PrintHTML
             {
                 try
                 {
-                    // Exclusive, so that no other program can take over the port and receive what is meant for the printer.
-                    var listener = new TcpListener(address, _port) { ExclusiveAddressUse = true };
+                    // Windows lets no second program listen at the same address. ExclusiveAddressUse would add nothing to that, but the
+                    // service could not start again as long as a client keeps one of the old connections open.
+                    var listener = new TcpListener(address, _port);
                     listener.Start();
                     _listeners.Add(listener);
                     _port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -104,9 +105,6 @@ namespace PrintHTML
             bool isFree = false;
             try
             {
-                // Now closing resets a connection whose client keeps its side open. Otherwise Windows would count the port
-                // as used until the client closes it too, and the service could not start again.
-                client.LingerState = new LingerOption(true, 0);
                 isFree = await _free.WaitAsync(_options.BusyTimeout, _stop.Token);
                 NetworkStream stream = client.GetStream();
                 byte[]? answer = isFree
@@ -114,14 +112,13 @@ namespace PrintHTML
                     : HttpResponse.Error(503, "The print service is busy. Try again in a moment.").ToBytes();
                 if (answer == null || !await stream.WriteAsync(answer, 0, answer.Length).EndsBefore(Task.Delay(SendTimeout))) return;
 
-                // A reset takes away what the client has not read yet, so it gets time to read the answer and to end its side.
+                // Closing at once would reset the connection when something is left to read, and the client could lose the answer.
                 client.Client.Shutdown(SocketShutdown.Send);
-                Task end = Task.Delay(CloseTimeout);
+                Task end = Task.Delay(CloseTimeout, _stop.Token);
                 var rest = new byte[64 * 1024];
                 Task<int> reading;
                 do reading = stream.ReadAsync(rest, 0, rest.Length);
                 while (await reading.EndsBefore(end) && await reading > 0);
-                if (reading.IsCompleted) client.LingerState = new LingerOption(false, 0); // It has ended its side, but may still read.
             }
             catch (Exception)
             {

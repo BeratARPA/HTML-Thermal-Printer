@@ -149,6 +149,14 @@ namespace PrintHTML.Tests
         public void Line_tags_and_formatting_can_be_mixed(string markup, string expected) => Assert.Equal(expected, Tree(markup));
 
         [Theory]
+        [InlineData("Tea<R>1<br>Milk<R>2<BR />Total<R>3", "ph-row[ph-part['Tea'] ph-part['1']] ph-row[ph-part['Milk'] ph-part['2']] ph-row[ph-part['Total'] ph-part['3']]")]
+        [InlineData("<b>Tea<br>Total<R>3</b>", "ph-row[ph-part[b['Tea']]] ph-row[ph-part[b['Total']] ph-part[b['3']]]")]
+        [InlineData("<br>Total<R>3", "ph-row[ph-part[br]] ph-row[ph-part['Total'] ph-part['3']]")]
+        [InlineData("<C>Shop<br>Street", "ph-line['Shop' br 'Street']")]
+        [InlineData("<L>To:<R>Street<br data-soft/>City", "ph-row[ph-part['To:'] ph-part['Street' br 'City']]")] // from a value
+        public void A_line_break_starts_a_new_line_of_parts(string markup, string expected) => Assert.Equal(expected, Tree(markup));
+
+        [Theory]
         [InlineData("a\n<!-- one\n<C>two\n--><L>b", "ph-line['a'] ph-line['b']")]
         [InlineData("<L>a<!-- no <R> here -->b", "ph-line['ab']")]
         [InlineData("<L>a<!-- x --><R>b", "ph-row[ph-part['a'] ph-part['b']]")]

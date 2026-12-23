@@ -130,7 +130,7 @@ namespace PrintHTML.Core.Templates
                     case '|': result.Append("&#124;"); break;
                     case '\r' when i + 1 < text.Length && text[i + 1] == '\n': break;
                     case '\r':
-                    case '\n': result.Append("<br/>"); break;
+                    case '\n': result.Append("<br data-soft/>"); break; // see HtmlParser.NewLine
                     default: result.Append(text[i]); break;
                 }
             }

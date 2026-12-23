@@ -18,6 +18,9 @@ namespace PrintHTML.Core.Rendering
     /// <summary>Builds WPF documents from the styled element tree.</summary>
     internal sealed class DocumentBuilder
     {
+        /// <summary>Two widths that differ by less than this are equal.</summary>
+        private const double Rounding = 0.01;
+
         private readonly RenderContext _context;
         private readonly RenderResources _resources;
         private readonly ContentMeasurer _measurer;
@@ -619,7 +622,9 @@ namespace PrintHTML.Core.Rendering
         private void AddItemsInLine(List<HtmlNode> items, Flow flow, JustifyKind justify, double gap, bool wrap)
         {
             if (items.Count == 0) return;
-            List<List<HtmlNode>> lines = items.Count == 2 && !WordsFit(items, Math.Max(gap, _measurer.CharacterWidth(flow.Style)), flow.Width) ? OneByOne(items)
+            double least = items.All(item => item.IsText || (item.Style.Width.IsAuto && item.Style.FlexBasis.IsAuto))
+                ? _measurer.LeastGap(items, justify, gap, flow.Style) : Math.Max(gap, _measurer.CharacterWidth(flow.Style));
+            List<List<HtmlNode>> lines = items.Count == 2 && !WordsFit(items, least, flow.Width) ? OneByOne(items)
                 : wrap ? SplitIntoLines(items, gap, flow.Width)
                 : new List<List<HtmlNode>> { items };
 
@@ -640,7 +645,7 @@ namespace PrintHTML.Core.Rendering
         private bool WordsFit(List<HtmlNode> items, double gap, double available)
         {
             double[] words = items.Select(item => ItemSize(item, available).Min).ToArray();
-            return words.Length < 2 || words.Sum() + gap * (words.Length - 1) <= available || words.Max() > available;
+            return words.Length < 2 || words.Sum() + gap * (words.Length - 1) < available + Rounding || words.Max() > available;
         }
 
         private static List<List<HtmlNode>> OneByOne(List<HtmlNode> items) => items.Select(item => new List<HtmlNode> { item }).ToList();
@@ -721,7 +726,7 @@ namespace PrintHTML.Core.Rendering
         {
             bool mirrored = flow.Style.IsRightToLeft;
             double[] stretch = Spaces(items, justify, 0, 1, mirrored);
-            bool IsAsWideAsText(int i) => sizes[i].Width.IsAuto && (items[i].IsText || items[i].Style.FlexGrow == 0) && sizes[i].Max <= widths[i];
+            bool IsAsWideAsText(int i) => sizes[i].Width.IsAuto && (items[i].IsText || items[i].Style.FlexGrow == 0) && widths[i] > sizes[i].Max - Rounding;
 
             // The empty room between the text of an item and one of its edges, for lines that begin at the left (or at the right when mirrored).
             double Room(int i, bool atEnd, double rest)
@@ -733,20 +738,21 @@ namespace PrintHTML.Core.Rendering
                 return (atRight ? insets.Right : insets.Left) + (align == TextAlignment.Center ? rest / 2 : (align == TextAlignment.Right) == atRight ? 0 : rest);
             }
 
-            double behind = flow.Width - widths.Sum() - spaces.Sum(), tooMuch = double.PositiveInfinity;
+            double blank = _measurer.CharacterWidth(flow.Style), behind = flow.Width - widths.Sum() - spaces.Sum(), tooMuch = double.PositiveInfinity;
             for (int i = 1; i < items.Count; i++)
             {
                 if (!ContentMeasurer.MayMerge(items[i - 1], items[i])) continue;
                 if (stretch[i] == 0 && IsAsWideAsText(i - 1) && (IsAsWideAsText(i) || Room(i, false, 1) == 0)) continue; // the author has put them together
 
                 double before = Room(i - 1, true, Math.Max(0, widths[i - 1] - sizes[i - 1].Max)), after = Room(i, false, Math.Max(0, widths[i] - sizes[i].Max));
-                double missing = _measurer.CharacterWidth(flow.Style) - before - spaces[i] - after;
+                double missing = blank - before - spaces[i] - after;
                 if (missing <= 0 || missing >= tooMuch) continue;
 
                 // First all words stay whole, then at least the amounts. What does not fit anyway may as well be cut a little earlier.
+                bool IsCut(int c) => widths[c] < sizes[c].Min - Rounding;
                 int narrower = FindRoom(widths, i, c => widths[c] - missing >= sizes[c].Min);
-                if (narrower < 0 && behind < missing) narrower = FindRoom(widths, i, c => widths[c] - missing >= sizes[c].Least);
-                if (narrower < 0 && behind < missing) narrower = FindRoom(widths, i, c => widths[c] < sizes[c].Min && widths[c] > 4 * missing);
+                if (narrower < 0 && behind < missing) narrower = FindRoom(widths, i, c => widths[c] - missing >= sizes[c].Least && (IsCut(c) || missing > blank / 2));
+                if (narrower < 0 && behind < missing) narrower = FindRoom(widths, i, c => IsCut(c) && widths[c] > 4 * missing);
 
                 if (narrower >= 0) widths[narrower] -= missing;
                 else if (behind >= missing) behind -= missing;

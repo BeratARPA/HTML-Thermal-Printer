@@ -68,7 +68,7 @@ namespace PrintHTML.Tests
                 <F>-
                 <J:L,R>2 x Çay &#124; Limonlu | 30,00
                 <J:L,R>Tost | 1.234,50
-                <L>  * az &quot;acı&quot;<br/>soğansız
+                <L>  * az &quot;acı&quot;<br data-soft/>soğansız
                 <J:L,R>0,5 x Köfte (kg) | 225,56
                 <F>=
                 <L>TOTAL<R>1.490,06 TL
@@ -108,7 +108,7 @@ namespace PrintHTML.Tests
         public void Values_are_escaped_so_that_they_cannot_become_markup()
         {
             var data = new { x = "<b>\"A\" & 'B'</b>|C\r\nD\nE\rF" };
-            Assert.Equal("&lt;b&gt;&quot;A&quot; &amp; &#39;B&#39;&lt;/b&gt;&#124;C<br/>D<br/>E<br/>F", Render("{{x}}", data));
+            Assert.Equal("&lt;b&gt;&quot;A&quot; &amp; &#39;B&#39;&lt;/b&gt;&#124;C<br data-soft/>D<br data-soft/>E<br data-soft/>F", Render("{{x}}", data));
             Assert.Equal(data.x, Render("{{{x}}}", data));
         }
 

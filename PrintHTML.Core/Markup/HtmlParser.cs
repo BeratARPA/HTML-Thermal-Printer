@@ -48,7 +48,14 @@ namespace PrintHTML.Core.Markup
         private static readonly HashSet<string> HeadElements = Set("base link meta noscript script style template title");
         private static readonly HashSet<string> Cells = Set("td th caption");
         private static readonly HashSet<string> TableParts = Set("table caption colgroup thead tbody tfoot tr td th");
-        private static readonly Regex LineBreak = new Regex(@"<br\s*/?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex LineBreak = new Regex(@"<br\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// The author starts a new line with &lt;br&gt;. The line breaks of a value (<see cref="Templates.TemplateValue.Escape"/>) are marked and
+        /// stay in their part of the line: "&lt;L&gt;Ship to:&lt;R&gt;{{address}}" puts the whole address at the right.
+        /// </summary>
+        private static readonly Regex NewLine = new Regex(@"<br\b(?![^>]*\bdata-soft\b)[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         private static readonly Regex Comment = new Regex("<!--(-?>|.*?-->)", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
         private readonly string _text;
@@ -304,8 +311,7 @@ namespace PrintHTML.Core.Markup
 
         private void AddTextLine(string? align, int height, string style, string content)
         {
-            LineTag? part = FindPart(content, 0);
-            if (part == null)
+            if (FindPart(content, 0) == null)
             {
                 content = align == "-webkit-center" ? content.Trim() : content.TrimEnd();
                 ParseInto(Add("ph-line", align == null ? style : style + "text-align:" + align), content);
@@ -313,23 +319,32 @@ namespace PrintHTML.Core.Markup
             }
 
             // <L>Total<R>100,00: several parts share the line.
-            HtmlNode row = Add("ph-row", style);
+            string[] lines = NewLine.Split(content);
             var formatting = new List<HtmlNode>();
-            int pos = 0;
-            align ??= "start";
+            for (int i = 0; i < lines.Length; i++)
+            {
+                HtmlNode row = Add("ph-row", style);
+                formatting = AddParts(row, align ?? "start", height, lines[i], formatting);
+                if (row.Children.Count == 0 && i < lines.Length - 1) row.Append(new HtmlNode("ph-part")).Append(new HtmlNode("br")); // an empty line
+            }
+        }
+
+        private List<HtmlNode> AddParts(HtmlNode row, string align, int height, string line, List<HtmlNode> formatting)
+        {
             string size = "";
+            int pos = 0;
             while (true)
             {
-                int end = part?.Start ?? content.Length;
+                LineTag? part = FindPart(line, pos);
+                int end = part?.Start ?? line.Length;
                 HtmlNode cell = row.Append(new HtmlNode("ph-part"));
                 cell["style"] = size + "text-align:" + align;
-                formatting = ParseInto(cell, content.Substring(pos, end - pos).Trim(), formatting);
+                formatting = ParseInto(cell, line.Substring(pos, end - pos).Trim(), formatting);
                 if (!HasContent(cell)) row.Children.Remove(cell);
-                if (part == null) break;
+                if (part == null) return formatting;
                 align = AlignmentName(part.Name[0]);
                 size = part.ExtraHeight + part.ExtraWidth > 0 ? SizeStyle(part.ExtraHeight, part.ExtraWidth, height) : "";
                 pos = part.End;
-                part = FindPart(content, pos);
             }
         }
 
@@ -401,7 +416,7 @@ namespace PrintHTML.Core.Markup
             code["h"] = tag.Option("h") ?? tag.Option("height");
             code["ecc"] = tag.Option("ecc");
             code["text"] = tag.Option("text");
-            // Templates print the line breaks of a value as <br/>. A contact or an address in a QR code needs them.
+            // Templates print the line breaks of a value as <br>. A contact or an address in a QR code needs them.
             code.Append(HtmlNode.CreateText(HtmlEntities.Decode(LineBreak.Replace(content.Trim(), "\n"))));
         }
 
@@ -550,7 +565,7 @@ namespace PrintHTML.Core.Markup
 
             _pos = pos;
             CloseImplied(node.Name);
-            if (node.Name == "br") CloseRightPart();
+            if (node.Name == "br" && node["data-soft"] == null) CloseRightPart();
             if (RawTextElements.Contains(node.Name))
             {
                 if (!selfClosing) ReadRawText(node);

@@ -155,7 +155,7 @@ namespace PrintHTML.Core.Rendering
             ColumnSize box = MeasureBox(node);
             bool ownLine = !style.IsInline && style.Float == FloatKind.None;
             if (ownLine) line.End();
-            else box.Max += style.Float == FloatKind.None ? 2 * Slack : CharacterWidth(style);
+            else box.Max += style.Float == FloatKind.None ? 2 * Slack : CharacterWidth(style) + Slack;
             line.AddBox(box);
             if (ownLine) line.End();
         }
@@ -202,11 +202,20 @@ namespace PrintHTML.Core.Rendering
 
         private ColumnSize MeasureFlex(HtmlNode node)
         {
-            ColumnSize[] items = FlexItems(node.Children).Select(item => MeasureBox(item)).ToArray();
-            double gap = node.Name == "ph-row" ? CharacterWidth(node.Style) : node.Style.Gap;
-            ColumnSize size = Sum(items, gap);
-            if (!node.Style.FlexWrap || items.Length == 0) return size;
-            return new ColumnSize(items.Max(item => item.Min), size.Max) { Least = items.Max(item => item.Least) };
+            List<HtmlNode> items = FlexItems(node.Children);
+            ColumnSize[] sizes = items.Select(item => MeasureBox(item)).ToArray();
+            double gap = node.Name == "ph-row" ? CharacterWidth(node.Style) : LeastGap(items, node.Style.Justify, node.Style.Gap, node.Style);
+            ColumnSize size = Sum(sizes, gap + Slack); // every item needs it, and the box around them has got it once
+            if (!node.Style.FlexWrap || sizes.Length == 0) return size;
+            return new ColumnSize(sizes.Max(item => item.Min), size.Max) { Least = sizes.Max(item => item.Least) };
+        }
+
+        /// <summary>The gap of a line of items. Where free room can be, at least a blank stays: the author did not mean the texts to touch.</summary>
+        public double LeastGap(List<HtmlNode> items, JustifyKind justify, double gap, ComputedStyle style)
+        {
+            bool isSpread = justify is JustifyKind.SpaceBetween or JustifyKind.SpaceAround or JustifyKind.SpaceEvenly
+                || items.Any(item => !item.IsText && (item.Style.FlexGrow > 0 || item.Style.MarginLeft.IsAuto || item.Style.MarginRight.IsAuto));
+            return isSpread ? Math.Max(gap, CharacterWidth(style)) : gap;
         }
 
         private static ColumnSize Sum(IReadOnlyCollection<ColumnSize> columns, double gap)

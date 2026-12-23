@@ -1,6 +1,8 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
+using PrintHTML.Core.Templates;
 using Xunit;
 
 namespace PrintHTML.Tests
@@ -278,11 +280,25 @@ namespace PrintHTML.Tests
         [InlineData("<div>Coffee<R>3,50\nTea<R>2,50\nJuice<R>4,50</div>")]
         [InlineData("<pre>\nCoffee<R>3,50\nTea<R>2,50\nJuice<R>4,50\n</pre>")]
         [InlineData("<div><b>Coffee<R>3,50</b><br>Tea<R><b>2,50<br></b>Juice<R>4,50</div>")]
+        [InlineData("Coffee<R>3,50<br>Tea<R>2,50<br>Juice<R>4,50<br>")]
+        [InlineData("<b>Coffee<R>3,50<br>Tea<R>2,50<br>Juice<R>4,50<br></b>")]
         public void A_line_break_ends_what_stands_at_the_right(string markup)
         {
             Layout layout = Layout.Of(markup);
             Assert.Equal(new[] { "Coffee  3,50", "Tea  2,50", "Juice  4,50" }, layout.Lines);
             foreach (string price in new[] { "3,50", "2,50", "4,50" }) Near(Paper, layout[price].Right);
+            Near(Layout.Of("a<br>b<br>c").Height, layout.Height, 2);
+        }
+
+        [Theory]
+        [InlineData("<L>Ship to:<R>{{address}}")]
+        [InlineData("<div>Ship to:<R>{{address}}</div>")]
+        public void All_lines_of_a_value_stay_at_the_right(string template)
+        {
+            Layout layout = Layout.Of(TemplateEngine.Render(template, new { address = "Street 5\n12345 City" }));
+            Assert.Equal(new[] { "Ship to:  Street 5", "12345 City" }, layout.Lines);
+            Near(Paper, layout["Street 5"].Right);
+            Near(Paper, layout["12345 City"].Right);
         }
 
         // ---------------------------------------------------------------- boxes in a line of text
@@ -310,6 +326,25 @@ namespace PrintHTML.Tests
             // Any other place cannot be kept, but the two texts must not become one number.
             layout = Layout.Of("<div style='position:relative'>Table 1<span style='position:absolute;left:150px'>250,00</span></div>");
             Assert.True(layout["250,00"].Left - layout["Table 1"].Right > 3);
+        }
+
+        [Theory]
+        [InlineData("<div style='font:#px Arial;display:inline-block;border:1px solid;padding:4px'><L>Chicken<R>101.77</div>")]
+        [InlineData("<div style='font:#px Arial;display:inline-block;border:1px solid;padding:4px'><L>1<C>Chicken<R>101.77</div>")]
+        [InlineData("<div style='font:#px Arial;display:inline-block;border:1px solid'><div style='display:flex;gap:8px'><span>1x</span><span>Chicken</span><span>101.77</span></div></div>")]
+        [InlineData("<div style='display:flex'><div style='font:#px Arial;border:1px solid'><div style='display:flex;gap:8px'><span>Chicken</span><span>101.77</span></div></div><div>x</div></div>")]
+        [InlineData("<div style='font:#px Arial;float:right;border:1px solid'><div style='display:flex'><span>Chicken&nbsp;</span><span>101.77</span></div></div>")]
+        [InlineData("<div style='font:#px Arial;float:left;border:1px solid'><table><tr><td>1x</td><td>Chicken</td><td>101.77</td></tr></table></div>")]
+        [InlineData("<div style='font:#px Arial;float:right'><div style='display:flex;justify-content:space-between'><div>Chicken</div><div>101.77</div></div></div>")]
+        [InlineData("<div style='font:#px Arial;float:right'><div style='display:flex'><div style='flex:1'>Chicken</div><div>101.77</div></div></div>")]
+        [InlineData("<table style='font:#px Arial;border:1px solid'><tr><td><div style='display:flex;gap:4px'><span>Chicken</span><span>101.77</span></div></td></tr></table>")]
+        public void A_box_that_is_as_wide_as_its_text_does_not_cut_it(string markup)
+        {
+            for (double size = 9; size < 23; size += 0.5)
+            {
+                Layout layout = Layout.Of(markup.Replace("#", size.ToString(CultureInfo.InvariantCulture)));
+                Assert.True(layout.Lines.Any(line => line.Contains("Chicken") && line.Contains("101.77")), size + "px:\n" + layout.Text);
+            }
         }
 
         [Fact]

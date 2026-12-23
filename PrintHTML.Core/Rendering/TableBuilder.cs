@@ -26,10 +26,10 @@ namespace PrintHTML.Core.Rendering
         }
 
         /// <param name="justify">Equal gaps between the columns (&lt;J&gt;) instead of columns that share the free space.</param>
-        public void Fill(Table table, TableGrid grid, ComputedStyle style, double width, bool justify)
+        public void Fill(Table table, TableGrid grid, ComputedStyle style, Flow flow, bool justify)
         {
             ColumnSize[] columns = _measurer.GetColumns(grid);
-            double[] widths = justify ? ColumnLayout.Justify(columns, width) : ColumnLayout.Fill(columns, width);
+            double[] widths = justify ? ColumnLayout.Justify(columns, flow.Width) : ColumnLayout.Fill(columns, flow.Width);
             table.FontSize = style.FontSize;
             foreach (double column in widths) table.Columns.Add(new TableColumn { Width = new GridLength(column) });
 
@@ -50,14 +50,14 @@ namespace PrintHTML.Core.Rendering
                 foreach (GridCell cell in cells[i])
                 {
                     double padding = justify && cell.EndColumn < grid.ColumnCount ? widths[cell.Column] - columns[cell.Column].Max : 0;
-                    AddCell(row, grid, cell, widths, ruled, Math.Max(0, padding));
+                    AddCell(row, grid, cell, widths, ruled, Math.Max(0, padding), flow);
                 }
             }
             if (ruled[grid.Rows.Count]) AddRuleRow(group, grid, grid.Rows.Count, widths, style);
             table.RowGroups.Add(group);
         }
 
-        private void AddCell(TableRow row, TableGrid grid, GridCell cell, double[] widths, bool[] ruled, double extraPadding)
+        private void AddCell(TableRow row, TableGrid grid, GridCell cell, double[] widths, bool[] ruled, double extraPadding, Flow flow)
         {
             ComputedStyle style = cell.Node.Style;
             BorderSide left = Strongest(cell.Row, cell.EndRow, i => grid.VerticalBorder(cell.Column, i));
@@ -85,7 +85,7 @@ namespace PrintHTML.Core.Rendering
 
             double width = widths.Skip(cell.Column).Take(cell.ColumnSpan).Sum() - padding.Left - padding.Right - left.Width - right.Width;
             row.Cells.Add(result);
-            _builder.FillCell(cell.Node, result.Blocks, Math.Max(1, width), grid.IsMirrored);
+            _builder.FillCell(cell.Node, result.Blocks, Math.Max(1, width), flow, Flow.TableStack, grid.IsMirrored);
         }
 
         /// <summary>A row that holds only the lines between two rows. Neighbours with the same line share it, so that the dashes stay regular.</summary>

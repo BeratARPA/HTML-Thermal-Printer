@@ -254,6 +254,7 @@ namespace PrintHTML.Core.Rendering
         private Flow OpenBox(Flow parent, ComputedStyle style, double width, Thickness margin, Thickness padding,
             BorderSide left, BorderSide top, BorderSide right, BorderSide bottom)
         {
+            if (!parent.CanNest) return Flow.Inside(parent, null, style, parent.Width, NewText(style, parent.Width));
             if (new[] { left, top, right, bottom }.All(side => side.Kind == BorderKind.Double && side.IsPattern))
             {
                 // A double frame is a box inside a box.
@@ -378,6 +379,11 @@ namespace PrintHTML.Core.Rendering
         private void AddList(List<HtmlNode> items, Flow flow)
         {
             EndParagraph(flow);
+            if (!flow.CanNest)
+            {
+                foreach (HtmlNode item in items) AddContent(item, flow);
+                return;
+            }
             HtmlNode? parent = items[0].Parent;
             bool hasParent = parent != null && (parent.Name == "ul" || parent.Name == "ol");
             int number = hasParent ? ContentMeasurer.StartNumber(parent!) : 1;
@@ -420,7 +426,7 @@ namespace PrintHTML.Core.Rendering
                 var listItem = new ListItem { Margin = new Thickness(0), Padding = new Thickness(0), FontWeight = style.FontWeight };
                 if (style.IsRightToLeft) StopMirroring(listItem);
                 list.ListItems.Add(listItem);
-                FillCell(item, listItem.Blocks, Math.Max(1, flow.Width - indent));
+                FillCell(item, listItem.Blocks, Math.Max(1, flow.Width - indent), flow, Flow.ListStack);
                 number++;
             }
             flow.AddSpace(space);
@@ -432,7 +438,12 @@ namespace PrintHTML.Core.Rendering
             TableGrid grid = node != null ? _measurer.GetGrid(node) : new TableGrid(ComputedStyle.Inherit(style), parts);
             AddChildren(grid.Captions, flow, asBlocks: true);
             EndParagraph(flow);
-            if (grid.ColumnCount > 0) _tables.Fill(AddEmptyTable(flow, style.Direction), grid, style, flow.Width, justify: node?.Name == "ph-table");
+            if (!flow.CanNest)
+            {
+                foreach (GridCell cell in grid.Cells) AddContent(cell.Node, flow);
+                return;
+            }
+            if (grid.ColumnCount > 0) _tables.Fill(AddEmptyTable(flow, style.Direction), grid, style, flow, justify: node?.Name == "ph-table");
         }
 
         private Table AddEmptyTable(Flow flow, FlowDirection direction)
@@ -452,15 +463,22 @@ namespace PrintHTML.Core.Rendering
         }
 
         /// <summary>Fills a table cell or list item with the box and the children of an element.</summary>
+        /// <param name="outside">The flow that holds the table or list.</param>
+        /// <param name="stack">See <see cref="Flow.Cell"/>.</param>
         /// <param name="mirrorsMargins">True in tables that start at the right.</param>
-        public void FillCell(HtmlNode node, BlockCollection blocks, double width, bool mirrorsMargins = false)
+        public void FillCell(HtmlNode node, BlockCollection blocks, double width, Flow outside, int stack, bool mirrorsMargins = false)
         {
-            Flow flow = Flow.Cell(blocks, node.Style, width, NewText(node.Style, width), mirrorsMargins);
+            Flow flow = Flow.Cell(outside, stack, blocks, node.Style, width, NewText(node.Style, width), mirrorsMargins);
+            AddContent(node, flow);
+            if (flow.IsEmpty) flow.Add(Flow.CreateSpace(node.IsText || node.Style.Height.IsPercent ? 0 : node.Style.Height.Resolve(0)));
+        }
+
+        private void AddContent(HtmlNode node, Flow flow)
+        {
             if (node.IsText) AddNode(node, flow);
             else if (node.Style.Display == DisplayKind.Cell) AddChildren(node.Children, flow);
             else AddBox(node, flow, true);
             EndParagraph(flow);
-            if (flow.IsEmpty) flow.Add(Flow.CreateSpace(node.IsText || node.Style.Height.IsPercent ? 0 : node.Style.Height.Resolve(0)));
         }
 
         // ---------------------------------------------------------------- things side by side
@@ -476,6 +494,11 @@ namespace PrintHTML.Core.Rendering
 
         private void AddRow(IReadOnlyList<Piece> pieces, Flow flow)
         {
+            if (!flow.CanNest)
+            {
+                foreach (Piece piece in pieces) AddPiece(piece, flow);
+                return;
+            }
             bool mirrored = flow.Style.IsRightToLeft;
             double rest = flow.Width - pieces.Sum(piece => piece.Space + piece.Width);
             // WPF puts a narrow table at the left, so an empty piece takes the rest.
@@ -493,12 +516,17 @@ namespace PrintHTML.Core.Rendering
                 if (mirrored) StopMirroring(cell);
                 row.Cells.Add(cell);
                 ComputedStyle style = piece.Node?.Style ?? flow.Style;
-                Flow content = Flow.Cell(cell.Blocks, style, piece.Width, NewText(style, piece.Width), mirrored);
-                if (piece.Fill != null) piece.Fill(content);
-                else AddItem(piece.Node!, content);
-                EndParagraph(content);
+                Flow content = Flow.Cell(flow, Flow.TableStack, cell.Blocks, style, piece.Width, NewText(style, piece.Width), mirrored);
+                AddPiece(piece, content);
                 if (content.IsEmpty) content.Add(Flow.CreateSpace(0));
             }
+        }
+
+        private void AddPiece(Piece piece, Flow flow)
+        {
+            if (piece.Fill != null) piece.Fill(flow);
+            else AddItem(piece.Node!, flow);
+            EndParagraph(flow);
         }
 
         /// <summary>Adds an element that became a column; its width was already taken into account.</summary>
@@ -704,14 +732,14 @@ namespace PrintHTML.Core.Rendering
             ComputedStyle style = node.Style;
             ColumnSize size = _measurer.MeasureBox(node);
             double width = Math.Min(flow.Width, style.Width.IsAuto ? size.Max + 0.1 : style.Width.Resolve(flow.Width));
-            if (HasBlocks(node) || width >= flow.Width - 1)
+            if (HasBlocks(node) || width >= flow.Width - 1 || !flow.CanNest)
             {
                 AddBlock(node, flow);
                 return;
             }
 
             ParagraphBuilder content = NewText(style, width);
-            AddInlineContent(node, content, width);
+            AddChildren(node.Children, Flow.Cell(flow, Flow.InlineBoxStack, new Section().Blocks, style, width, content));
             Paragraph? paragraph = content.Finish();
             var text = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = style.TextAlign, FlowDirection = style.Direction };
             if (paragraph != null)
@@ -750,12 +778,6 @@ namespace PrintHTML.Core.Rendering
 
         private static bool HasBlocks(HtmlNode node)
             => node.Children.Any(child => !child.IsText && child.Style.Display != DisplayKind.None && (!child.Style.IsInline || child.Style.Float != FloatKind.None || HasBlocks(child)));
-
-        private void AddInlineContent(HtmlNode node, ParagraphBuilder text, double width)
-        {
-            Flow flow = Flow.Cell(new Section().Blocks, node.Style, width, text);
-            AddChildren(node.Children, flow);
-        }
 
         // ---------------------------------------------------------------- pictures, codes and line tags
 

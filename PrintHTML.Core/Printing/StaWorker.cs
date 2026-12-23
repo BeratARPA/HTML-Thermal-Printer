@@ -60,6 +60,7 @@ namespace PrintHTML.Core.Printing
             using (var ready = new ManualResetEventSlim())
             {
                 Dispatcher? dispatcher = null;
+                // Web servers such as IIS have a much smaller stack than other programs, too small for nested tables.
                 var thread = new Thread(() =>
                 {
                     dispatcher = Dispatcher.CurrentDispatcher;
@@ -69,7 +70,7 @@ namespace PrintHTML.Core.Printing
                     AppDomain.CurrentDomain.ProcessExit += (sender, e) => Monitor.TryEnter(Running, TimeSpan.FromSeconds(10));
                     ready.Set();
                     Dispatcher.Run();
-                }) { Name = "PrintHTML", IsBackground = true };
+                }, 1024 * 1024) { Name = "PrintHTML", IsBackground = true };
                 thread.SetApartmentState(ApartmentState.STA);
                 thread.Start();
                 ready.Wait();

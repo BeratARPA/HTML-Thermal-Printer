@@ -13,7 +13,6 @@ namespace PrintHTML.Core.Markup
         private const double MinFontSize = 1;
         private const double MaxFontSize = 500;
         private const double MaxLength = 2000; // half a meter; more is a mistake that would waste paper
-        private const int MaxNesting = 16;     // tables in tables; WPF needs a lot of stack for them
 
         private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
         private static readonly Regex Slash = new Regex(@"\s*/\s*", RegexOptions.CultureInvariant);
@@ -96,7 +95,6 @@ ph-box { border: 1px solid; padding: 2px 6px }";
             foreach (CssDeclaration declaration in declarations) SetFontSizeAndDirection(style, parent, declaration.Property, declaration.Value);
             foreach (CssDeclaration declaration in declarations) Set(style, parent, declaration.Property, declaration.Value);
             if (node["lang"] is string language) style.Language = GetLanguage(language);
-            LimitNesting(style);
             node.Style = style;
             if (node.Name == "html") _rootFontSize = style.FontSize;
 
@@ -116,20 +114,6 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                 else Resolve(child, style);
             }
             if (style.GridColumns != null) ArrangeGrid(node, style.GridColumns);
-        }
-
-        /// <summary>Elements that stand side by side need tables in WPF. When too many lie inside each other, the rest is stacked.</summary>
-        private static void LimitNesting(ComputedStyle style)
-        {
-            bool isTable = style.Display == DisplayKind.Table || style.Display == DisplayKind.Flex || style.Display == DisplayKind.InlineBlock
-                || style.Float != FloatKind.None || style.GridColumns != null;
-            if (isTable) style.Nesting++;
-            if (style.Nesting <= MaxNesting) return;
-
-            if (!style.IsInline || style.Display == DisplayKind.InlineBlock)
-                style.Display = style.Display == DisplayKind.None ? DisplayKind.None : DisplayKind.Block;
-            style.Float = FloatKind.None;
-            style.GridColumns = null;
         }
 
         /// <summary>Takes over custom properties such as <c>--color: #000</c> and fills them in where var(--color) stands.</summary>

@@ -92,9 +92,6 @@ namespace PrintHTML.Core.Markup
         public bool Underline, Overline, LineThrough;
         public Dictionary<string, string>? Variables;          // custom properties; shared with the parent, never changed in place
 
-        /// <summary>Number of tables, flex containers, floats and the like around the content.</summary>
-        public int Nesting;
-
         // Inherited only inside a line of text
         public Color? Background;
         public BaselineAlignment VerticalAlign = BaselineAlignment.Baseline;
@@ -168,8 +165,7 @@ namespace PrintHTML.Core.Markup
                 Underline = parent.Underline,
                 Overline = parent.Overline,
                 LineThrough = parent.LineThrough,
-                Variables = parent.Variables,
-                Nesting = parent.Nesting
+                Variables = parent.Variables
             };
             if (parent.Display == DisplayKind.Inline)
             {

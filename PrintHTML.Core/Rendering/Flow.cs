@@ -13,12 +13,19 @@ namespace PrintHTML.Core.Rendering
     /// </summary>
     internal sealed class Flow
     {
+        /// <summary>What WPF needs for one level of nesting, in KB of stack (rounded up, see RobustnessTests).</summary>
+        public const int BoxStack = 5, ListStack = 9, TableStack = 11, InlineBoxStack = 7;
+
+        private const int MaxStack = 256; // a normal thread has 1024, and the program around needs some of it
+
+        private readonly int _stack;
         private BlockCollection? _blocks;
         private double _space; // printed only if something follows
 
-        private Flow(Flow? parent, BlockCollection? blocks, ComputedStyle style, double width, bool canCut, ParagraphBuilder text)
+        private Flow(Flow? parent, int stack, BlockCollection? blocks, ComputedStyle style, double width, bool canCut, ParagraphBuilder text)
         {
             Parent = parent;
+            _stack = stack;
             _blocks = blocks;
             Style = style;
             Width = width;
@@ -28,18 +35,30 @@ namespace PrintHTML.Core.Rendering
 
         /// <summary>The paper itself.</summary>
         public static Flow Paper(BlockCollection blocks, ComputedStyle style, double width, ParagraphBuilder text)
-            => new Flow(null, blocks, style, width, true, text);
+            => new Flow(null, 0, blocks, style, width, true, text);
 
         /// <summary>A cell or list item. The paper cannot be cut in the middle of it.</summary>
+        /// <param name="outside">The flow that holds the table or list.</param>
+        /// <param name="stack">The cost of the table or list, for example <see cref="TableStack"/>.</param>
         /// <param name="mirrorsMargins">True in tables that start at the right, see <see cref="MirrorsMargins"/>.</param>
-        public static Flow Cell(BlockCollection blocks, ComputedStyle style, double width, ParagraphBuilder text, bool mirrorsMargins = false)
-            => new Flow(null, blocks, style, width, false, text) { MirrorsMargins = mirrorsMargins };
+        public static Flow Cell(Flow outside, int stack, BlockCollection blocks, ComputedStyle style, double width, ParagraphBuilder text, bool mirrorsMargins = false)
+            => new Flow(null, outside._stack + stack, blocks, style, width, false, text) { MirrorsMargins = mirrorsMargins };
 
         /// <summary>A block inside another one. Without a box it only brings its own style for the text.</summary>
         public static Flow Inside(Flow parent, Section? box, ComputedStyle style, double width, ParagraphBuilder text)
-            => new Flow(parent, null, style, width, parent.CanCut, text) { Box = box, MirrorsMargins = box == null && parent.MirrorsMargins };
+            => new Flow(parent, parent._stack + (box == null ? 0 : BoxStack), null, style, width, parent.CanCut, text)
+            {
+                Box = box,
+                MirrorsMargins = box == null && parent.MirrorsMargins
+            };
 
         public Flow? Parent { get; }
+
+        /// <summary>
+        /// False when too many boxes, lists and tables lie around this flow. WPF lays them out with nested calls, and a stack overflow would end
+        /// the whole program without a message. What lies deeper is printed without them, one thing below the other.
+        /// </summary>
+        public bool CanNest => _stack < MaxStack;
 
         /// <summary>Style for text that stands directly in this flow.</summary>
         public ComputedStyle Style { get; }

@@ -12,11 +12,10 @@ namespace PrintHTML.Tests
 {
     /// <summary>
     /// Content may come from a web page, so nothing in it may crash the process, hang it or use up the memory.
-    /// Everything runs on a thread with a small stack, because a stack overflow cannot be caught.
     /// </summary>
     public class RobustnessTests
     {
-        private const int SmallStack = 768 * 1024; // a normal Windows thread has 1 MB
+        private const int MaxStack = 512 * 1024; // half of a normal thread; the caller needs some of it too
 
         public static IEnumerable<TheoryDataRow<string>> Cases() => Inputs.Keys.Select(name => new TheoryDataRow<string>(name));
 
@@ -35,6 +34,12 @@ namespace PrintHTML.Tests
             ["nested floats"] = () => Repeat("<div style='float:left'>a", 500),
             ["nested inline boxes"] = () => Repeat("<span style='display:inline-block;width:90%'>a", 500),
             ["nested inline elements"] = () => Repeat("<b><i>", 5000) + "end",
+            ["nested boxes in cells"] = () => Repeat("<table><tr><td><div style='border:1px dashed;padding:1px'>x", 100),
+            ["nested boxes in lists"] = () => Repeat("<ul><li><div style='border:1px dashed;padding:1px'>x", 100),
+            ["nested boxes beside floats"] = () => Repeat("<div><i style='float:left'>a</i>", 100),
+            ["nested cells without a table"] = () => Repeat("<div style='display:table-cell'>a", 100),
+            ["nested rows without a table"] = () => Repeat("<div style='display:table-row'>a", 100),
+            ["nested columns"] = () => Repeat("<div style='column-count:2;display:inline-block;width:45%'>a</div><div style='display:inline-block;width:45%'>", 100),
             ["nested tables behind a line tag"] = () => Repeat("<div>", 90) + "\n<L>" + Repeat("<table><tr><td>x", 100),
             ["unfinished tags"] = () => Repeat("<a ", 20000),
             ["unfinished comments"] = () => Repeat("<!--", 20000),
@@ -48,6 +53,8 @@ namespace PrintHTML.Tests
             ["many rows"] = () => "<table>" + Repeat("<tr><td>name</td><td align=right>1,00</td></tr>", 1000),
             ["many columns"] = () => "<table border=1>" + Repeat("<tr>" + Repeat("<td>1</td>", 500) + "</tr>", 5),
             ["many bars"] = () => "<J>" + Repeat("a|", 5000),
+            ["nested selectors"] = () => "<style>" + Repeat(":not(", 20000) + "b" + Repeat(")", 20000) + Repeat("@media print{", 20000) + "b{color:red}</style><b>x",
+            ["nested values"] = () => "<div style='width:" + Repeat("calc(", 20000) + "1px" + Repeat(")", 20000) + ";color:" + Repeat("var(--a,", 20000) + "red" + Repeat(")", 20000) + "'>x",
             ["huge spans"] = () => "<table>" + Repeat("<tr><td colspan=100000 rowspan=100000>x</td></tr>", 200),
             ["huge counts"] = () => "<FEED:99999999>\n<BEEP:99999>\n<L77>big\n<ol start=2147483647><li>x</ol><font size=99999999999>y",
             ["huge sizes"] = () => "<div style='font-size:99999px'>B</div><div style='margin:1e9px;padding:1e30px;height:1e9px;line-height:1e30'>q</div><table cellpadding=99999 cellspacing=99999 border=99999><tr><td>t</table><hr size=99999>",
@@ -67,16 +74,19 @@ namespace PrintHTML.Tests
             string markup = Inputs[name]();
             var clock = Stopwatch.StartNew();
             ExceptionDispatchInfo? error = null;
+            long stack = 0;
             var thread = new Thread(() =>
             {
                 try { Layout.Render(markup); }
                 catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
-            }, SmallStack) { IsBackground = true };
+                stack = StackMeter.PeakBytes();
+            }, 16 * 1024 * 1024) { IsBackground = true }; // with a normal stack an overflow would end the whole test run
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
             Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "still running");
             error?.Throw();
             Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15), "took " + clock.Elapsed);
+            Assert.InRange(stack, 1, MaxStack);
         }
 
         [Theory]
@@ -91,10 +101,20 @@ namespace PrintHTML.Tests
             Assert.Equal("The receipt is too long.", Assert.Throws<PrintException>(() => Layout.Of(markup)).Message);
         }
 
-        [Fact]
-        public void Text_is_not_lost_when_elements_are_nested_too_deeply()
+        [Theory]
+        [InlineData("<div>")]
+        [InlineData("<div style='border:1px dashed;margin:2px;padding:1px'>")]
+        [InlineData("<ul><li>x")]
+        [InlineData("<table><tr><td>x")]
+        [InlineData("<div style='display:flex'><i>x</i>")]
+        [InlineData("<div style='float:left'>x")]
+        [InlineData("<div><i style='float:left'>x</i>")]
+        [InlineData("<span style='display:inline-block;padding:1px'>x")]
+        public void Text_is_not_lost_when_elements_are_nested_too_deeply(string element)
         {
-            Assert.Contains("end", Layout.Of(Repeat("<div>", 5000) + "end").Text);
+            string text = Layout.Of(Repeat(element, 90) + "<b>end</b>").Text;
+            Assert.Contains("end", text.Replace("\n", "")); // the columns can be too narrow for a word
+            Assert.Equal(element.Contains(">x") ? 90 : 0, text.Count(c => c == 'x'));
         }
     }
 }

@@ -53,6 +53,26 @@ namespace PrintHTML.Tests
         });
 
         [Fact]
+        public void A_draft_is_new_when_it_was_written_here_and_has_no_file() => Sta.Run(() =>
+        {
+            var file = new EditedFile(new TextBox());
+            file.Show("sample");
+            Assert.False(file.IsNewDraft);
+            file.Box.Text = "sample, but better";
+            Assert.True(file.IsNewDraft);
+            file.Box.Text = " ";
+            Assert.False(file.IsNewDraft);
+
+            file.Show("draft of the last time", isDraft: true);
+            Assert.False(file.IsNewDraft);
+            file.Box.Text += ", continued";
+            Assert.True(file.IsNewDraft);
+            file.Save(_path);
+            file.Box.Text += ", and more";
+            Assert.False(file.IsNewDraft);
+        });
+
+        [Fact]
         public void Undo_never_brings_the_text_of_another_file() => Sta.Run(() =>
         {
             File.WriteAllText(_path, "file");

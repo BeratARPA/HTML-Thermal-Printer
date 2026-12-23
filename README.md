@@ -162,7 +162,7 @@ Besides `content` and `data`, the JSON may have `printer`, `paperWidth`, `charac
 - `--token <text>` makes programs send a password: `Authorization: Bearer <text>`.
 - Receipts that arrive this way cannot read files of the computer.
 - Chrome and Edge ask the user once whether a page from the internet may reach this computer.
-- An icon next to the clock shows that the service is running. Its menu can start it together with Windows.
+- An icon next to the clock shows that the service is running, and its menu can start it together with Windows. A double-click on it opens the window; the service follows the printer and the paper that are chosen there.
 - What the command does not name comes from the settings of the app: port, password and allowed pages, and without `--printer` also the printer and its paper.
 - Content without `data` is printed as it is. Send `"data": {}` when it contains placeholders such as `{{now}}`.
 - Send the text as UTF-8. Windows PowerShell 5 only does so with `-ContentType "application/json; charset=utf-8"`.

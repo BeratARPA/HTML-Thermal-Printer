@@ -7,7 +7,7 @@ namespace PrintHTML
     /// <summary>A text box and the file it belongs to.</summary>
     internal sealed class EditedFile
     {
-        private string _saved = "";
+        private string _saved = "", _shown = "";
         private DateTime _time; // last change of the file that is known here
 
         public EditedFile(TextBox box) => Box = box;
@@ -20,6 +20,9 @@ namespace PrintHTML
         /// <summary>True when the text would be lost if the box showed something else.</summary>
         public bool HasChanges => Box.Text != _saved && (Path != null || !string.IsNullOrWhiteSpace(Box.Text));
 
+        /// <summary>True when the user has written text here that has no file. A draft that is still the same as at the start does not count.</summary>
+        public bool IsNewDraft => Path == null && HasChanges && Box.Text != _shown;
+
         /// <summary>True when another program has changed the file since it was read or saved here.</summary>
         public bool IsOutdated => Path is string path && TimeOf(path) is DateTime time && time != _time;
 
@@ -29,6 +32,7 @@ namespace PrintHTML
         {
             Path = null;
             SetText(text);
+            _shown = Box.Text;
             _saved = isDraft ? "" : Box.Text;
         }
 

@@ -164,7 +164,7 @@ JSON içinde `content` ve `data` dışında `printer`, `paperWidth`, `characters
 - `--token <metin>` programlardan parola ister: `Authorization: Bearer <metin>`.
 - Bu yolla gelen fişler bilgisayardaki dosyaları okuyamaz.
 - Chrome ve Edge, internetteki bir sayfanın bu bilgisayara ulaşıp ulaşamayacağını kullanıcıya bir kez sorar.
-- Saatin yanındaki simge servisin çalıştığını gösterir. Menüsünden Windows ile birlikte başlatılması seçilebilir.
+- Saatin yanındaki simge servisin çalıştığını gösterir; menüsünden Windows ile birlikte başlatılması seçilebilir. Simgeye çift tıklayınca pencere açılır, orada seçilen yazıcı ve kağıt servis için de geçerlidir.
 - Komutta yazılmayanlar uygulamanın ayarlarından alınır: port, parola ve izin verilen sayfalar; `--printer` yoksa yazıcı ve kağıdı da.
 - `data` gönderilmezse içerik olduğu gibi basılır. İçinde `{{now}}` gibi yer tutucular varsa `"data": {}` gönderin.
 - Metni UTF-8 olarak gönderin. Windows PowerShell 5 bunu yalnızca `-ContentType "application/json; charset=utf-8"` ile yapar.

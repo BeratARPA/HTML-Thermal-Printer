@@ -25,6 +25,8 @@ namespace PrintHTML
         public static string SaveChanges(string name) => T($"Save the changes first?\n\n{name}", $"Değişiklikler önce kaydedilsin mi?\n\n{name}");
         public static string OverwriteNewer(string file)
             => T($"Another program has changed {file} meanwhile. Overwrite it?", $"{file} bu arada başka bir program tarafından değiştirildi. Üzerine yazılsın mı?");
+        public static string NotSaved(string reason)
+            => T($"The file could not be saved. Please choose another name or place.\n\n{reason}", $"Dosya kaydedilemedi. Lütfen başka bir ad veya yer seçin.\n\n{reason}");
         public static string Saved(string file) => T($"Saved: {file}", $"Kaydedildi: {file}");
 
         // Insert
@@ -63,7 +65,7 @@ namespace PrintHTML
         public static string CopyPicture => T("Copy as picture", "Resim olarak kopyala");
         public static string CopyCommandLine => T("Copy command line", "Komut satırını kopyala");
         public static string Copied => T("Copied to the clipboard", "Panoya kopyalandı");
-        public static string SaveFileFirst => T("Save the receipt as a file first; the command line needs its name.", "Önce fişi dosya olarak kaydedin; komut satırına dosyanın adı gerekiyor.");
+        public static string SaveFileFirst => T("Save the receipt and its data as files first; the command line needs their names.", "Önce fişi ve verisini dosya olarak kaydedin; komut satırına dosya adları gerekiyor.");
 
         // Editor and paper
         public static string Receipt => T("Receipt", "Fiş");
@@ -103,8 +105,8 @@ namespace PrintHTML
             => T($"Printed on {printer} ({seconds:0.0} s)", $"Yazdırıldı: {printer} ({seconds:0.0} sn)");
         public static string NothingToPrint => T("The receipt is empty.", "Fiş boş.");
         public static string WrongPaper => T("The paper width must be a number between 20 and 400.", "Kağıt genişliği 20 ile 400 arasında bir sayı olmalı.");
-        public static string WrongCharacters => T("The characters per line must be a number between 10 and 500.", "Satırdaki karakter sayısı 10 ile 500 arasında bir sayı olmalı.");
-        public static string WrongCopies => T("The number of copies must be between 1 and 1000.", "Kopya sayısı 1 ile 1000 arasında olmalı.");
+        public static string WrongCharacters => T("The characters per line must be a whole number between 10 and 500.", "Satırdaki karakter sayısı 10 ile 500 arasında bir tam sayı olmalı.");
+        public static string WrongCopies => T("The number of copies must be a whole number between 1 and 1000.", "Kopya sayısı 1 ile 1000 arasında bir tam sayı olmalı.");
         public static string SomethingWentWrong(string reason) => T($"Something went wrong: {reason}", $"Bir şeyler ters gitti: {reason}");
         public static string Ready => T("Ready", "Hazır");
 
@@ -117,10 +119,19 @@ namespace PrintHTML
         public static string ServiceDefaults => T(
             "Requests that name no printer or paper use the ones chosen in the main window.",
             "Yazıcı veya kağıt belirtmeyen istekler ana pencerede seçili olanları kullanır.");
+        public static string ServicePrinter(string printer) => T(
+            $"Requests that name no printer use {printer}, as the command line of the service says.",
+            $"Yazıcı belirtmeyen istekler, servisin komut satırında yazan {printer} yazıcısını kullanır.");
         public static string ServiceIsOff => T("The service is off", "Servis kapalı");
+        public static string ServiceIsElsewhere(int port) => T(
+            $"PrintHTML offers this service already at http://localhost:{port}. Control it with its icon next to the clock.",
+            $"PrintHTML bu servisi http://localhost:{port} adresinde zaten sunuyor. Servisi saatin yanındaki simgesinden yönetebilirsiniz.");
         public static string ServiceIsOn(string address) => T($"Running at {address}", $"Çalışıyor: {address}");
         public static string ServiceGoesOn => T("The print service keeps running here.", "Yazdırma servisi burada çalışmaya devam ediyor.");
         public static string Port => "Port";
+        public static string PortTaken(int port) => T(
+            $"Another program uses port {port}. Choose another port.",
+            $"{port} numaralı portu başka bir program kullanıyor. Başka bir port seçin.");
         public static string WrongPort => T("The port must be a number between 1 and 65535.", "Port 1 ile 65535 arasında bir sayı olmalı.");
         public static string Origins => T("Web pages that may print", "Yazdırabilen web sayfaları");
         public static string OriginsTip => T(

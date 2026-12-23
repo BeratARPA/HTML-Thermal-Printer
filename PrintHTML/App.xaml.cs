@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
@@ -23,6 +22,29 @@ namespace PrintHTML
             if (!_isDesktop || exitCode != 0) End(message, exitCode);
         }
 
+        /// <summary>
+        /// Windows wants to end. Afterwards WPF closes all windows without waiting for an answer, so this is the time to ask and to save.
+        /// </summary>
+        protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+        {
+            base.OnSessionEnding(e);
+            foreach (MainWindow window in Windows.OfType<MainWindow>()) window.SaveSettings(); // first, because the user can end the program during the rest
+            WaitForReceipts();
+            foreach (MainWindow window in Windows.OfType<MainWindow>().ToList()) e.Cancel |= !window.TryClose();
+        }
+
+        /// <summary>Before the window is closed, because Windows hardly waits for a program without one. The window goes on working meanwhile.</summary>
+        private static void WaitForReceipts()
+        {
+            if (!PrintHTML.MainWindow.IsWorking) return;
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            timer.Tick += (sender, e) => frame.Continue = PrintHTML.MainWindow.IsWorking;
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+            timer.Stop();
+        }
+
         protected override void OnExit(ExitEventArgs e)
         {
             ServiceIcon.Current?.Dispose(); // Windows may end the program while the service runs
@@ -43,13 +65,14 @@ namespace PrintHTML
             {
                 case CommandKind.Serve:
                     Settings.Load().Complete(line);
-                    new ServiceIcon(line.Server); // stays in ServiceIcon.Current
+                    new ServiceIcon(line.Server, line.Options); // stays in ServiceIcon.Current
                     break;
                 case CommandKind.Preview:
-                    new MainWindow(Path.GetFullPath(line.File!), line.Options).Show();
+                    new MainWindow(line).Show();
                     break;
                 default:
-                    ShowDesigner();
+                    if (ServiceIcon.OpenOther()) Current.Shutdown();
+                    else ShowDesigner();
                     break;
             }
         }
@@ -57,16 +80,20 @@ namespace PrintHTML
         /// <summary>Opens the designer window or brings it to the front.</summary>
         public static void ShowDesigner()
         {
-            MainWindow window = Current.Windows.OfType<MainWindow>().FirstOrDefault() ?? new MainWindow();
-            window.Show();
+            MainWindow? window = Current.Windows.OfType<MainWindow>().FirstOrDefault();
+            if (window == null)
+            {
+                window = new MainWindow();
+                window.Show(); // An open one refuses this while it asks for unsaved changes.
+            }
             if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
             window.Activate();
         }
 
-        /// <summary>Ends the program when neither a window nor the print service is left.</summary>
+        /// <summary>Ends the program when neither a window nor the print service is left, and nothing is being printed.</summary>
         public static void EndIfIdle()
         {
-            if (ServiceIcon.Current == null && !Current.Windows.OfType<MainWindow>().Any()) Current.Shutdown();
+            if (ServiceIcon.Current == null && !PrintHTML.MainWindow.IsWorking && !Current.Windows.OfType<MainWindow>().Any()) Current.Shutdown();
         }
 
         /// <summary>Ends a command. An error of the user interface must not end the program, because the text in the editor would be lost.</summary>
@@ -85,6 +112,6 @@ namespace PrintHTML
             }
         }
 
-        private static void ShowError(string message) => MessageBox.Show(message, "PrintHTML", MessageBoxButton.OK, MessageBoxImage.Error);
+        public static void ShowError(string message) => MessageBox.Show(message, "PrintHTML", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 }

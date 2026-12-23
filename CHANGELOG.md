@@ -18,7 +18,7 @@ The way from the text to the printer was written anew. Receipts and code made fo
 
 ### New in the desktop app
 
-- A designer with live preview, samples, a data tab for templates, and export to PNG and ESC/POS files.
+- A designer with live preview, samples, a data tab for templates, and export to PNG and ESC/POS files. It keeps a text that was not saved until the next start.
 - A command line: `PrintHTML receipt.html --data order.json --printer Kitchen`.
 - A local print service, so that web pages and other programs can print: `PrintHTML --serve`.
 - English and Turkish.

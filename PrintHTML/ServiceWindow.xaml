@@ -19,7 +19,7 @@
         </Border>
         <StackPanel Margin="16,14,16,16">
             <TextBlock Text="{x:Static local:Texts.ServiceAbout}" TextWrapping="Wrap" />
-            <TextBlock Text="{x:Static local:Texts.ServiceDefaults}" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,0" />
+            <TextBlock x:Name="DefaultsText" Text="{x:Static local:Texts.ServiceDefaults}" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,0" />
 
             <DockPanel Margin="0,14,0,0">
                 <Ellipse x:Name="Light" Width="9" Height="9" Margin="1,1,8,0" VerticalAlignment="Center" />

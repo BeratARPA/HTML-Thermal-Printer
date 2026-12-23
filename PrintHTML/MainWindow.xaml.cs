@@ -4,12 +4,13 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -24,41 +25,53 @@ namespace PrintHTML
     public partial class MainWindow : Window
     {
         private readonly PrinterService _service = new PrinterService();
-        private readonly Settings _settings = Settings.Load();
-        private readonly PrintOptions _given; // settings of the command line that this window does not show
+        private readonly PrintOptions _given = new PrintOptions(); // settings of the command line that this window does not show
         private readonly bool _isForFile; // started for a certain file, so the text of the last time stays in the settings for the next start
         private readonly EditedFile _receipt;
         private readonly EditedFile _data;
         private readonly DispatcherTimer _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         private readonly DispatcherTimer _printerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        private bool _isPrinting;
+        private readonly Settings _settings = Settings.Load(); // as they were at the start, with the text that this window has stored since then
+        private readonly Settings _shown; // what the window showed when it read or wrote them; only what is different now belongs into the settings
+        private static int _jobs; // that are being printed or exported now, also in windows that are closed already
+        private bool _isPrinting, _isClosed;
         private int _preview, _printerQuestion; // counters that tell whether an answer from the background is still wanted
         private Action? _statusAction;
+        private bool _isResult; // the status tells how printing, saving and so on ended
 
-        /// <param name="file">File to open, or null.</param>
-        /// <param name="options">Printer, paper, data and so on from the command line, or null.</param>
-        public MainWindow(string? file = null, PrintOptions? options = null)
+        /// <param name="line">Names the file to open, its data, the printer and so on; null opens what was open the last time.</param>
+        internal MainWindow(CommandLine? line = null)
         {
             InitializeComponent();
             _receipt = new EditedFile(ReceiptBox);
             _data = new EditedFile(DataBox);
-            _given = options ?? new PrintOptions();
 
             foreach (Sample sample in Sample.All) AddItem(SamplesButton, sample.Name, "", () => ShowSample(sample));
             AddItem(SamplesButton, Texts.EmptyReceipt, "", () => Replace("", ""));
             AddInsertMenu();
 
             RestoreSettings();
-            if (options != null) ShowOptions(options);
-            _isForFile = file != null && Open(_receipt, file);
-            if (_isForFile) _data.Show(_given.Data as string ?? "");
-            else if (!RestoreText()) _receipt.Show(Sample.All[0].Receipt);
+            if (line != null)
+            {
+                ShowOptions(line.Options);
+                _given = new PrintOptions { Culture = line.Options.Culture, Dpi = line.Options.Dpi, OpenCashDrawer = line.Options.OpenCashDrawer };
+                _isForFile = Open(_receipt, line.File!);
+            }
+            if (!_isForFile)
+            {
+                if (!RestoreText()) _receipt.Show(Sample.All[0].Receipt);
+            }
+            else if (line!.DataFile == null || !Open(_data, line.DataFile))
+            {
+                _data.Show(line.Options.Data as string ?? ""); // typed on the command line
+            }
+            _shown = ReadSettings();
 
             _previewTimer.Tick += (sender, e) => UpdatePreview();
             _printerTimer.Tick += (sender, e) => CheckPrinter();
             Viewer.SizeChanged += (sender, e) => PaperInfo.Text = Texts.PaperSize(Viewer.Width / 96 * 25.4, Viewer.ActualHeight / 96 * 25.4);
             CommandManager.AddPreviewExecutedHandler(Viewer, Viewer_PreviewExecuted);
-            ServiceIcon.Changed += ShowService;
+            ServiceIcon.Changed += Service_Changed;
             ShowService();
             Loaded += (sender, e) =>
             {
@@ -110,43 +123,82 @@ namespace PrintHTML
             return true;
         }
 
-        private void SaveSettings()
+        /// <summary>What the window shows now.</summary>
+        private Settings ReadSettings()
         {
-            _settings.Printer = PrinterBox.Text.Trim();
-            _settings.Paper = PaperBox.Text.Trim();
-            _settings.Characters = CharactersBox.Text.Trim();
-            _settings.EscPos = EscPosBox.IsChecked == true;
-            _settings.Cut = CutBox.IsChecked == true;
-            if (!_isForFile)
+            Settings now = _settings.Copy();
+            now.Printer = PrinterBox.Text.Trim();
+            now.Paper = PaperBox.Text.Trim();
+            now.Characters = CharactersBox.Text.Trim();
+            now.EscPos = EscPosBox.IsChecked == true;
+            now.Cut = CutBox.IsChecked == true;
+            now.ReceiptFile = _receipt.Path ?? "";
+            now.Receipt = _receipt.Path == null ? ReceiptBox.Text : null;
+            now.DataFile = _data.Path ?? "";
+            now.Data = _data.Path == null ? DataBox.Text : "";
+            now.Maximized = WindowState == WindowState.Maximized;
+            now.Width = RestoreBounds.IsEmpty ? Width : RestoreBounds.Width;
+            now.Height = RestoreBounds.IsEmpty ? Height : RestoreBounds.Height;
+            now.Zoom = PaperScale.ScaleX;
+            return now;
+        }
+
+        /// <summary>Stores what was changed in this window. False when there is a new text and the settings cannot keep it.</summary>
+        public bool SaveSettings()
+        {
+            Settings now = ReadSettings();
+            bool isNewText = !now.HasTextOf(_shown), hasRoom = false;
+            bool isStored = Settings.Change(stored =>
             {
-                _settings.ReceiptFile = _receipt.Path ?? "";
-                _settings.Receipt = _receipt.Path == null ? ReceiptBox.Text : null;
-                _settings.DataFile = _data.Path ?? "";
-                _settings.Data = _data.Path == null ? DataBox.Text : "";
-            }
-            _settings.Maximized = WindowState == WindowState.Maximized;
-            _settings.Width = RestoreBounds.IsEmpty ? Width : RestoreBounds.Width;
-            _settings.Height = RestoreBounds.IsEmpty ? Height : RestoreBounds.Height;
-            _settings.Zoom = PaperScale.ScaleX;
-            _settings.Save();
+                hasRoom = !_isForFile && stored.HasTextOf(_settings); // otherwise the text of another window is in there now
+                stored.TakeChanges(_shown, now);
+                if (isNewText && hasRoom) stored.TakeText(now);
+            });
+            if (!isStored) return !isNewText;
+            _shown.TakeChanges(_shown, now);
+            if (!isNewText) return true;
+            if (!hasRoom) return false;
+            _settings.TakeText(now);
+            _shown.TakeText(now);
+            return true;
         }
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            // Text without a file is kept in the settings.
-            bool MayClose(EditedFile file) => (file.Path == null && !_isForFile) || MayReplace(file);
-            if (!MayClose(_receipt) || !MayClose(_data)) e.Cancel = true;
-            else SaveSettings();
+            // Text without a file is kept in the settings. The user is only asked about it when that is not possible.
+            bool mayClose = Files.All(file => file.Path == null || MayReplace(file)) && (SaveSettings() || Files.All(file => !file.IsNewDraft || MayReplace(file)));
+            e.Cancel = !mayClose;
         }
+
+        /// <summary>Closes the window because Windows ends. False when something would be lost, or when the user wants to stay.</summary>
+        public bool TryClose()
+        {
+            foreach (Window dialog in OwnedWindows.Cast<Window>().ToList()) dialog.Close(); // the one for the service has nothing to lose
+            if (IsWindowEnabled(new WindowInteropHelper(this).Handle))
+            {
+                Close();
+                return _isClosed;
+            }
+            // A message box or a file dialog is open, and nothing else can be asked before it is answered.
+            bool isKept = SaveSettings();
+            return !Files.Any(file => file.Path != null ? file.HasChanges : file.IsNewDraft && !isKept);
+        }
+
+        /// <summary>False while a dialog of this window is open.</summary>
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowEnabled(IntPtr window);
 
         private void Window_Closed(object sender, EventArgs e)
         {
-            ServiceIcon.Changed -= ShowService;
+            _isClosed = true;
+            ServiceIcon.Changed -= Service_Changed;
             ServiceIcon.Current?.ShowMessage("PrintHTML", Texts.ServiceGoesOn);
             App.EndIfIdle();
         }
 
         // ---------------------------------------------------------------- files
+
+        private EditedFile[] Files => new[] { _receipt, _data };
 
         private EditedFile Current => Tabs.SelectedIndex == 1 ? _data : _receipt;
 
@@ -169,6 +221,7 @@ namespace PrintHTML
             {
                 target.Open(path);
                 ShowTitle();
+                _isResult = false;
                 return true;
             }
             catch (Exception ex) when (IsFileProblem(ex))
@@ -202,26 +255,35 @@ namespace PrintHTML
 
         private bool Save(EditedFile file)
         {
-            string? path = file.Path ?? AskForPath(file == _data ? $"{Texts.DataFiles}|*.json" : $"{Texts.ReceiptFiles}|*.html;*.htm;*.txt", file == _data ? ".json" : ".html");
-            if (path == null) return false;
-            if (file.IsOutdated && Ask(Texts.OverwriteNewer(Path.GetFileName(path)), MessageBoxButton.YesNo) != MessageBoxResult.Yes) return false;
-            try
+            string? path = file.Path ?? AskForPath(file);
+            if (path != null && file.IsOutdated && Ask(Texts.OverwriteNewer(Path.GetFileName(path)), MessageBoxButton.YesNo) != MessageBoxResult.Yes) return false;
+            while (path != null)
             {
-                file.Save(path);
-                ShowTitle();
-                ShowStatus(Texts.Saved(Path.GetFileName(path)), Lights.Good);
-                return true;
+                try
+                {
+                    file.Save(path);
+                    ShowTitle();
+                    ShowResult(Texts.Saved(Path.GetFileName(path)), Lights.Good);
+                    return true;
+                }
+                catch (Exception ex) when (IsFileProblem(ex))
+                {
+                    // The file can be read-only, or its drive is gone. The text has to get out of here nevertheless.
+                    ShowError(ex);
+                    if (MessageBox.Show(this, Texts.NotSaved(ex.Message), "PrintHTML", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return false;
+                    path = AskForPath(file);
+                }
             }
-            catch (Exception ex) when (IsFileProblem(ex))
-            {
-                ShowError(ex);
-                return false;
-            }
+            return false;
         }
 
-        private string? AskForPath(string filter, string extension)
+        private string? AskForPath(EditedFile file)
+            => file == _data ? AskForPath($"{Texts.DataFiles}|*.json", ".json", file.Path) : AskForPath($"{Texts.ReceiptFiles}|*.html;*.htm;*.txt", ".html", file.Path);
+
+        /// <param name="path">Its name is offered.</param>
+        private string? AskForPath(string filter, string extension, string? path = null)
         {
-            var dialog = new SaveFileDialog { Filter = filter + $"|{Texts.AllFiles}|*.*", DefaultExt = extension };
+            var dialog = new SaveFileDialog { Filter = filter + $"|{Texts.AllFiles}|*.*", DefaultExt = extension, FileName = path == null ? "" : Path.GetFileName(path) };
             return dialog.ShowDialog(this) == true ? dialog.FileName : null;
         }
 
@@ -245,6 +307,7 @@ namespace PrintHTML
             _receipt.Show(receipt);
             _data.Show(data);
             Tabs.SelectedIndex = 0;
+            _isResult = false;
             ShowTitle();
             ReceiptBox.Focus();
         }
@@ -426,12 +489,29 @@ namespace PrintHTML
             RequestPreview();
         }
 
+        /// <summary>Tells whether paper and characters can be used, and shows what is wrong with them.</summary>
+        private bool CheckPaper()
+        {
+            if (!Settings.TryRead(PaperBox.Text, Settings.MinPaper, Settings.MaxPaper, out double _)) return Refuse(PaperBox, Texts.WrongPaper);
+            if (!Settings.TryRead(CharactersBox.Text, Settings.MinCharacters, Settings.MaxCharacters, out int _)) return Refuse(CharactersBox, Texts.WrongCharacters);
+            return true;
+        }
+
+        private bool Refuse(Control box, string message)
+        {
+            ShowStatus(message, Lights.Bad, () => box.Focus());
+            return false;
+        }
+
         /// <summary>Reads what the user chose, or shows what is wrong with it.</summary>
         private PrintOptions? ReadOptions(bool withData = true)
         {
-            if (!Settings.TryRead(PaperBox.Text, Settings.MinPaper, Settings.MaxPaper, out double paper)) return Refuse(PaperBox, Texts.WrongPaper);
-            if (!Settings.TryRead(CharactersBox.Text, Settings.MinCharacters, Settings.MaxCharacters, out double characters)) return Refuse(CharactersBox, Texts.WrongCharacters);
-            if (!Settings.TryRead(CopiesBox.Text, 1, 1000, out double copies)) return Refuse(CopiesBox, Texts.WrongCopies);
+            if (!CheckPaper()) return null;
+            if (!Settings.TryRead(CopiesBox.Text, 1, 1000, out int copies))
+            {
+                Refuse(CopiesBox, Texts.WrongCopies);
+                return null;
+            }
 
             object? data = new Dictionary<string, object?>(); // {{now}} works without data
             if (withData && !string.IsNullOrWhiteSpace(DataBox.Text))
@@ -447,28 +527,12 @@ namespace PrintHTML
                 }
             }
 
-            string printer = PrinterBox.Text.Trim();
-            return new PrintOptions
-            {
-                PrinterName = printer.Length > 0 ? printer : null,
-                PaperWidth = paper,
-                CharactersPerLine = (int)characters,
-                Copies = (int)copies,
-                Mode = EscPosBox.IsChecked == true ? PrintMode.EscPos : PrintMode.Driver,
-                CutPaper = CutBox.IsChecked == true,
-                Data = data,
-                BaseDirectory = _receipt.Path == null ? null : Path.GetDirectoryName(_receipt.Path),
-                JobName = _receipt.Path == null ? null : Path.GetFileName(_receipt.Path),
-                Culture = _given.Culture,
-                Dpi = _given.Dpi,
-                OpenCashDrawer = _given.OpenCashDrawer
-            };
-        }
-
-        private PrintOptions? Refuse(Control box, string message)
-        {
-            ShowStatus(message, Lights.Bad, () => box.Focus());
-            return null;
+            PrintOptions options = ReadSettings().Complete(_given);
+            options.Copies = copies;
+            options.Data = data;
+            options.BaseDirectory = _receipt.Path == null ? null : Path.GetDirectoryName(_receipt.Path);
+            options.JobName = _receipt.Path == null ? null : Path.GetFileName(_receipt.Path);
+            return options;
         }
 
         // ---------------------------------------------------------------- preview
@@ -484,6 +548,8 @@ namespace PrintHTML
             _previewTimer.Stop();
             int preview = ++_preview;
             var clock = Stopwatch.StartNew();
+            // First, because an error in the receipt or its data has nothing to do with the requests to the service.
+            TellService(isNew: false);
             PrintOptions? options = ReadOptions();
             if (options == null) return; // the status says why, the last good preview stays
             try
@@ -494,14 +560,12 @@ namespace PrintHTML
                 Viewer.Document = document;
                 // Long receipts take longer. Then wait longer before the next preview, so that typing stays smooth.
                 _previewTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(300, Math.Min(2000, clock.ElapsedMilliseconds * 2)));
-                if (!_isPrinting) ShowStatus(Texts.Ready, Lights.Good);
+                if (!_isResult) ShowStatus(Texts.Ready, Lights.Good);
             }
             catch (PrintException ex)
             {
-                if (preview == _preview) ShowError(ex);
-                return;
+                if (preview == _preview) ShowError(ex, isResult: false);
             }
-            if (ServiceIcon.Current?.FollowsWindow == true) ServiceIcon.Current.SetDefaults(ServiceDefaults(options));
         }
 
         private void Desk_MouseWheel(object sender, MouseWheelEventArgs e)
@@ -548,7 +612,12 @@ namespace PrintHTML
                 });
                 string text = PrinterBox.Text;
                 PrinterBox.ItemsSource = names;
-                PrinterBox.Text = text.Length == 0 && chosen.Length == 0 && standard != null ? standard : text;
+                if (text.Length == 0 && chosen.Length == 0 && standard != null)
+                {
+                    text = standard;
+                    if (_shown.Printer.Length == 0) _shown.Printer = standard; // Nobody has chosen it, so it does not belong into the settings.
+                }
+                PrinterBox.Text = text;
             }
             catch (PrintException ex)
             {
@@ -585,29 +654,42 @@ namespace PrintHTML
             {
                 var clock = Stopwatch.StartNew();
                 await _service.PrintAsync(ReceiptBox.Text, options);
-                ShowStatus(Texts.Printed(options.PrinterName ?? Texts.DefaultPrinter, clock.Elapsed.TotalSeconds), Lights.Good);
+                ShowResult(Texts.Printed(options.PrinterName ?? Texts.DefaultPrinter, clock.Elapsed.TotalSeconds), Lights.Good);
             });
             CheckPrinter();
         }
+
+        /// <summary>True while something is being printed or exported. The program has to go on until it is done.</summary>
+        public static bool IsWorking => _jobs > 0;
 
         /// <summary>Runs something that takes a moment; meanwhile nothing else can be printed.</summary>
         private async Task Work(Func<Task> action)
         {
             _isPrinting = true;
             PrintButton.IsEnabled = false;
-            ShowStatus(Texts.Printing, Lights.Warning);
+            ShowResult(Texts.Printing, Lights.Warning);
             try
             {
-                await action();
+                _jobs++;
+                try
+                {
+                    await action();
+                }
+                finally
+                {
+                    _jobs--; // at once, because Windows does not have to wait until somebody has read the message
+                }
             }
-            catch (Exception ex) when (ex is PrintException || IsFileProblem(ex) || ex is System.Runtime.InteropServices.ExternalException)
+            catch (Exception ex) when (ex is PrintException || IsFileProblem(ex) || ex is ExternalException)
             {
-                ShowError(ex);
+                if (_isClosed) App.ShowError(ex.Message); // nobody can see the status any more
+                else ShowError(ex);
             }
             finally
             {
                 _isPrinting = false;
                 PrintButton.IsEnabled = true;
+                App.EndIfIdle(); // the window can be closed already
             }
         }
 
@@ -626,7 +708,7 @@ namespace PrintHTML
             await Work(async () =>
             {
                 await Task.Run(() => ContentFile.Write(path, render(receipt, options!)));
-                ShowStatus(Texts.Saved(Path.GetFileName(path)), Lights.Good);
+                ShowResult(Texts.Saved(Path.GetFileName(path)), Lights.Good);
             });
         }
 
@@ -639,7 +721,7 @@ namespace PrintHTML
             {
                 byte[] png = await Task.Run(() => _service.RenderPng(receipt, options));
                 Clipboard.SetImage(BitmapFrame.Create(new MemoryStream(png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
-                ShowStatus(Texts.Copied, Lights.Good);
+                ShowResult(Texts.Copied, Lights.Good);
             });
         }
 
@@ -649,22 +731,14 @@ namespace PrintHTML
             if (options == null) return;
             if (_receipt.Path == null || (_data.Path == null && !string.IsNullOrWhiteSpace(DataBox.Text)))
             {
-                ShowStatus(Texts.SaveFileFirst, Lights.Bad);
+                ShowResult(Texts.SaveFileFirst, Lights.Bad);
                 return;
             }
-            var command = new StringBuilder(CommandText.Program);
-            command.Append(' ').Append(CommandText.Quote(_receipt.Path));
-            if (_data.Path != null && DataBox.Text.Trim().Length > 0) command.Append(" --data ").Append(CommandText.Quote(_data.Path));
-            if (options.PrinterName != null) command.Append(" --printer ").Append(CommandText.Quote(options.PrinterName));
-            if (options.PaperWidth > 0) command.Append(" --width ").Append(options.PaperWidth.ToString(CultureInfo.InvariantCulture));
-            if (options.CharactersPerLine > 0) command.Append(" --chars ").Append(options.CharactersPerLine);
-            if (options.Copies > 1) command.Append(" --copies ").Append(options.Copies);
-            if (options.Mode == PrintMode.EscPos) command.Append(" --escpos");
-            if (options.CutPaper) command.Append(" --cut");
+            string command = CommandText.Print(_receipt.Path, string.IsNullOrWhiteSpace(DataBox.Text) ? null : _data.Path, options);
             await Work(() =>
             {
-                Clipboard.SetText(command.ToString());
-                ShowStatus(Texts.Copied, Lights.Good);
+                Clipboard.SetText(command);
+                ShowResult(Texts.Copied, Lights.Good);
                 return Task.CompletedTask;
             });
         }
@@ -673,18 +747,28 @@ namespace PrintHTML
 
         private void Service_Click(object sender, RoutedEventArgs e)
         {
-            PrintOptions? defaults = ReadOptions(withData: false);
-            if (defaults != null) new ServiceWindow(_settings, ServiceDefaults(defaults)) { Owner = this }.ShowDialog();
+            if (CheckPaper()) new ServiceWindow(ReadSettings(), _given) { Owner = this }.ShowDialog();
         }
 
-        /// <summary>What the service takes from this window. The receipt that is open here has nothing to do with the requests.</summary>
-        private static PrintOptions ServiceDefaults(PrintOptions options)
+        private void Service_Changed()
         {
-            options.Data = null;
-            options.BaseDirectory = null;
-            options.JobName = null;
-            options.Copies = 1;
-            return options;
+            ShowService();
+            TellService(isNew: true);
+        }
+
+        /// <summary>
+        /// The service prints where this window prints. That is stored at once, because it has to be the same when Windows starts the service
+        /// the next time, and computers in shops are often just switched off.
+        /// </summary>
+        /// <param name="isNew">The service was started in this window just now.</param>
+        private void TellService(bool isNew)
+        {
+            if (ServiceIcon.Current == null) return;
+            Settings now = ReadSettings();
+            if (!CheckPaper()) (now.Paper, now.Characters) = (_shown.Paper, _shown.Characters); // a new printer counts all the same
+            ServiceIcon.Current.Follow(now);
+            if (ServiceIcon.Current.Given.PrinterName != null || (!isNew && now.HasPrinterOf(_shown))) return;
+            if (Settings.Change(stored => stored.TakeChanges(stored, now))) _shown.TakeChanges(_shown, now);
         }
 
         private void ShowService()
@@ -696,8 +780,16 @@ namespace PrintHTML
 
         // ---------------------------------------------------------------- status
 
+        /// <summary>Shows how printing, saving and so on ended. That stays until the next result, or until the preview finds an error.</summary>
+        private void ShowResult(string text, Brush light)
+        {
+            ShowStatus(text, light);
+            _isResult = true;
+        }
+
         private void ShowStatus(string text, Brush light, Action? action = null)
         {
+            _isResult = false;
             StatusText.Text = text;
             StatusLight.Fill = light;
             StatusButton.ToolTip = text.Length > 60 ? text : null;
@@ -705,11 +797,12 @@ namespace PrintHTML
             _statusAction = action;
         }
 
-        private void ShowError(Exception error)
+        private void ShowError(Exception error, bool isResult = true)
         {
             Exception cause = error;
             while (cause.InnerException != null && !(cause is TemplateException)) cause = cause.InnerException;
             if (cause is TemplateException template) ShowStatus($"{Texts.Receipt}: {template.Message}", Lights.Bad, () => GoTo(_receipt, template.Line, template.Column));
+            else if (isResult) ShowResult(error.Message, Lights.Bad);
             else ShowStatus(error.Message, Lights.Bad);
         }
 

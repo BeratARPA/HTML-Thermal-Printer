@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net.Sockets;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -12,24 +14,33 @@ namespace PrintHTML
     /// <summary>Switches the local print service on and off.</summary>
     public partial class ServiceWindow : Window
     {
-        private readonly Settings _settings;
-        private readonly PrintOptions _defaults;
+        private readonly Settings _window;
+        private readonly PrintOptions _given;
+        private (string Port, string Token, string Origins) _shown; // when they were read or stored; only what is changed here is stored
 
-        /// <param name="settings">Port and so on; changed when the service starts.</param>
-        /// <param name="defaults">Printer and paper for requests that do not name them.</param>
-        internal ServiceWindow(Settings settings, PrintOptions defaults)
+        /// <param name="window">Printer, paper and so on of the main window, for requests that do not name them.</param>
+        /// <param name="given">What the command line of the main window says besides that, for example the language.</param>
+        internal ServiceWindow(Settings window, PrintOptions given)
         {
-            _settings = settings;
-            _defaults = defaults;
+            _window = window;
             InitializeComponent();
-            PortBox.Text = settings.ServicePort.ToString(CultureInfo.InvariantCulture);
-            TokenBox.Text = settings.ServiceToken;
-            OriginsBox.Text = string.Join(Environment.NewLine, settings.ServiceOrigins);
+            // A service that was started with a command line has other values than the saved ones, and starts with them again.
+            ServiceIcon? service = ServiceIcon.Last;
+            Settings settings = Settings.Load();
+            _given = service?.Given ?? given;
+            PortBox.Text = (service?.Port ?? settings.ServicePort).ToString(CultureInfo.InvariantCulture);
+            TokenBox.Text = service != null ? service.Options.Token ?? "" : settings.ServiceToken;
+            OriginsBox.Text = string.Join(Environment.NewLine, service?.Options.AllowedOrigins ?? settings.ServiceOrigins);
+            if (_given.PrinterName != null) DefaultsText.Text = Texts.ServicePrinter(_given.PrinterName);
+            _shown = Service;
             AutostartBox.IsChecked = Autostart.IsOn;
             ServiceIcon.Changed += ShowState;
             Closed += (sender, e) => ServiceIcon.Changed -= ShowState;
+            Loaded += async (sender, e) => await FindOther();
             ShowState();
         }
+
+        private (string Port, string Token, string Origins) Service => (PortBox.Text, TokenBox.Text, OriginsBox.Text);
 
         private void ShowState()
         {
@@ -42,7 +53,14 @@ namespace PrintHTML
             Fields.IsEnabled = !isOn;
         }
 
-        private void Start_Click(object sender, RoutedEventArgs e)
+        /// <summary>Another PrintHTML can offer the service already, for example the one that was started with Windows.</summary>
+        private async Task FindOther()
+        {
+            if (ServiceIcon.Current != null || !int.TryParse(PortBox.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int port)) return;
+            if (await ServiceIcon.IsOffered(port) && ServiceIcon.Current == null) ShowProblem(Texts.ServiceIsElsewhere(port));
+        }
+
+        private async void Start_Click(object sender, RoutedEventArgs e)
         {
             if (ServiceIcon.Current != null)
             {
@@ -56,21 +74,23 @@ namespace PrintHTML
             }
 
             List<string> origins = OriginsBox.Text.Split(new[] { ' ', ',', ';', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).ToList();
-            var options = new PrintServerOptions { Port = port, Token = TokenBox.Text.Trim().Length > 0 ? TokenBox.Text.Trim() : null, Defaults = _defaults };
+            var options = new PrintServerOptions { Port = port, Token = TokenBox.Text.Trim().Length > 0 ? TokenBox.Text.Trim() : null, Defaults = _window.Complete(_given) };
             options.AllowedOrigins.AddRange(origins);
             try
             {
-                new ServiceIcon(options).FollowsWindow = true;
+                new ServiceIcon(options, _given);
             }
             catch (PrintException ex)
             {
-                ShowProblem(ex.Message);
+                bool isPortTaken = ex.InnerException is SocketException;
+                ShowProblem(isPortTaken ? Texts.PortTaken(port) : ex.Message);
+                if (isPortTaken) await FindOther();
                 return;
             }
-            _settings.ServicePort = port;
-            _settings.ServiceToken = options.Token ?? "";
-            _settings.ServiceOrigins = origins;
-            _settings.Save();
+            if (Service == _shown) return;
+            if (!Settings.Change(settings => (settings.ServicePort, settings.ServiceToken, settings.ServiceOrigins) = (port, options.Token ?? "", origins))) return;
+            _shown = Service;
+            Autostart.UseSavedSettings(_given);
         }
 
         private void ShowProblem(string text)

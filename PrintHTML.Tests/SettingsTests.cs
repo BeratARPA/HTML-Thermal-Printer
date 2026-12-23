@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using PrintHTML.Core.Services;
 using Xunit;
 
@@ -38,8 +40,8 @@ namespace PrintHTML.Tests
             settings.ServicePort = 8080;
             settings.ServiceOrigins.Add("https://pos.example.com");
             settings.ServiceToken = "s3cret";
-            settings.Save();
-            settings.Save(); // the second time the file exists already
+            Assert.True(settings.Save());
+            Assert.True(settings.Save()); // the second time the file exists already
 
             Settings read = Settings.Load(FilePath);
             Assert.Equal(settings.Printer, read.Printer);
@@ -55,6 +57,56 @@ namespace PrintHTML.Tests
             Assert.Equal(new[] { "https://pos.example.com" }, read.ServiceOrigins);
             Assert.Equal("s3cret", read.ServiceToken);
             Assert.Equal(new[] { FilePath }, Directory.GetFiles(_folder));
+        }
+
+        [Fact]
+        public void A_window_stores_only_what_was_changed_in_it()
+        {
+            Settings settings = Settings.Load(FilePath);
+            (settings.Printer, settings.Paper, settings.Characters, settings.Receipt) = ("Bar", "58", "32", "draft");
+            settings.EscPos = settings.Cut = true;
+            Assert.True(settings.Save());
+
+            Settings before = Settings.Load(FilePath);
+            (before.Printer, before.Paper) = ("Kitchen", "80"); // from the command line
+            Settings now = before.Copy();
+            (now.Characters, now.Cut) = ("40", false);
+            (now.Width, now.Height, now.Zoom, now.Maximized) = (900, 700, 2, true);
+
+            Assert.False(now.HasPrinterOf(before));
+            Assert.True(now.HasPrinterOf(now.Copy()));
+
+            settings.Printer = "Terrace"; // chosen in another window meanwhile
+            Assert.True(settings.Save());
+
+            settings = Settings.Load(FilePath);
+            settings.TakeChanges(before, now);
+            Assert.Equal(("Terrace", "58", "40", "draft"), (settings.Printer, settings.Paper, settings.Characters, settings.Receipt));
+            Assert.Equal((true, false), (settings.EscPos, settings.Cut));
+            Assert.Equal((900, 700, 2, true), (settings.Width, settings.Height, settings.Zoom, settings.Maximized));
+        }
+
+        [Fact]
+        public void Windows_that_are_closed_at_the_same_moment_do_not_overwrite_each_other()
+        {
+            Parallel.For(0, 40, i => Assert.True(Settings.Change(FilePath, settings => settings.ServiceOrigins.Add(i.ToString()))));
+            Assert.Equal(40, Settings.Load(FilePath).ServiceOrigins.Distinct().Count());
+        }
+
+        [Fact]
+        public void The_text_of_another_window_is_noticed()
+        {
+            Settings settings = Settings.Load(FilePath), other = settings.Copy();
+            other.Printer = "Bar";
+            Assert.True(settings.HasTextOf(other));
+            foreach (Action change in new Action[] { () => other.Receipt = "new", () => other.Data = "{}", () => other.ReceiptFile = "a.html", () => other.DataFile = "a.json" })
+            {
+                change();
+                Assert.False(settings.HasTextOf(other));
+                settings.TakeText(other);
+                Assert.True(settings.HasTextOf(other));
+            }
+            Assert.Equal("", settings.Printer);
         }
 
         [Fact]
@@ -95,6 +147,21 @@ namespace PrintHTML.Tests
         }
 
         [Fact]
+        public void What_the_command_line_says_stays_in_force_when_the_window_changes()
+        {
+            PrintOptions given = CommandLine.Parse(new[] { "--serve", "--width", "58", "--culture", "tr-TR", "--dpi", "180", "--drawer" }).Options;
+            Settings window = Settings.Load(FilePath);
+            foreach (string printer in new[] { "Bar", "Kitchen", "" })
+            {
+                (window.Printer, window.Paper, window.Characters) = (printer, "80", "33");
+                PrintOptions options = window.Complete(given);
+                Assert.Equal((printer.Length > 0 ? printer : null, 58, 33), (options.PrinterName, options.PaperWidth, options.CharactersPerLine));
+                Assert.Equal(("tr-TR", 180, true), (options.Culture?.Name, options.Dpi, options.OpenCashDrawer));
+            }
+            Assert.Equal((null, 0), (given.PrinterName, given.CharactersPerLine)); // not changed, so that it can be used again
+        }
+
+        [Fact]
         public void Without_saved_settings_the_service_starts_with_the_usual_ones()
         {
             CommandLine line = CommandLine.Parse(new[] { "--serve" });
@@ -127,8 +194,39 @@ namespace PrintHTML.Tests
         {
             Directory.CreateDirectory(FilePath); // a folder where the file belongs
             Settings settings = Settings.Load(FilePath);
-            settings.Save();
+            Assert.False(settings.Save());
             Assert.True(Directory.Exists(FilePath));
+        }
+
+        [Fact]
+        public void Settings_that_could_not_be_read_are_not_replaced()
+        {
+            Directory.CreateDirectory(_folder);
+            File.WriteAllText(FilePath, "{ \"receipt\": \"draft\" }");
+            Settings settings;
+            using (new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.None)) settings = Settings.Load(FilePath);
+            Assert.False(settings.Save());
+            Assert.Equal("draft", Settings.Load(FilePath).Receipt);
+        }
+
+        [Theory]
+        [InlineData("", 0)]
+        [InlineData(" ", 0)]
+        [InlineData("1", 1)]
+        [InlineData(" 42 ", 42)]
+        [InlineData("1000", 1000)]
+        [InlineData("0")]
+        [InlineData("1001")]
+        [InlineData("-1")]
+        [InlineData("2,9")]
+        [InlineData("2.9")]
+        [InlineData("1.000")] // a thousand for some, one for others
+        [InlineData("1,000")]
+        [InlineData("many")]
+        public void Copies_and_characters_are_whole_numbers(string text, int? number = null)
+        {
+            Assert.Equal(number != null, Settings.TryRead(text, 1, 1000, out int value));
+            if (number != null) Assert.Equal(number, value);
         }
     }
 }

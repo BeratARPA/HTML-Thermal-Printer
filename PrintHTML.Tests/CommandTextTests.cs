@@ -1,7 +1,10 @@
 using System;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using PrintHTML.Core.Services;
 using Xunit;
 
 namespace PrintHTML.Tests
@@ -34,6 +37,52 @@ namespace PrintHTML.Tests
         [InlineData("--preview", "receipt.html")]
         public void Other_services_start_with_the_saved_settings(params string[] arguments)
             => Assert.Equal(new[] { "--serve" }, Split(Autostart.Command(arguments)).Skip(1));
+
+        [Fact]
+        public void The_command_for_the_saved_settings_names_only_what_belongs_to_printing()
+        {
+            PrintOptions given = CommandLine.Parse(new[] { "--serve", "9200", "--token", "old", "--allow", "*", "--printer", "Kitchen 2", "--dpi", "180" }).Options;
+            Assert.Equal(new[] { "--serve", "--printer", "Kitchen 2", "--dpi", "180" }, Split(CommandText.Serve(given)).Skip(1));
+            Assert.Equal(new[] { "--serve" }, Split(CommandText.Serve(new PrintOptions())).Skip(1));
+        }
+
+        [Fact]
+        public void Only_a_command_that_starts_this_program_counts_as_started_with_Windows()
+        {
+            string command = Autostart.Command(new string[0]);
+            Assert.True(Autostart.StartsThisProgram(command));
+            Assert.True(Autostart.StartsThisProgram(command.ToUpperInvariant())); // Windows does not care about it either
+            Assert.True(Autostart.StartsThisProgram(Autostart.Command(new[] { "--serve", "9200" })));
+
+            Assert.False(Autostart.StartsThisProgram(null));
+            Assert.False(Autostart.StartsThisProgram(@"""C:\Old\PrintHTML.exe"" --serve"));
+            Assert.False(Autostart.StartsThisProgram(@"""C:\Old\Other.exe"" " + command));
+        }
+
+        [Fact]
+        public void The_command_that_prints_a_file_says_everything()
+        {
+            var options = new PrintOptions
+            {
+                PrinterName = @"\\server\Kitchen ""2""",
+                PaperWidth = 57.5,
+                CharactersPerLine = 32,
+                Copies = 2,
+                Mode = PrintMode.EscPos,
+                Dpi = 180,
+                CutPaper = true,
+                OpenCashDrawer = true,
+                Culture = CultureInfo.GetCultureInfo("tr-TR")
+            };
+            CommandLine line = CommandLine.Parse(Split(CommandText.Print(@"C:\My Receipts\fiş.html", @"C:\My Receipts\data.json", options)).Skip(1).ToArray());
+            Assert.Null(line.Error);
+            Assert.Equal((CommandKind.Print, @"C:\My Receipts\fiş.html", @"C:\My Receipts\data.json"), (line.Kind, line.File, line.DataFile));
+            foreach (PropertyInfo option in typeof(PrintOptions).GetProperties()) Assert.Equal(option.GetValue(options), option.GetValue(line.Options));
+        }
+
+        [Fact]
+        public void The_command_that_prints_a_file_is_short_when_nothing_was_chosen()
+            => Assert.Equal(CommandText.Program + @" ""C:\receipt.html""", CommandText.Print(@"C:\receipt.html", null, new PrintOptions()));
 
         private static string[] Split(string commandLine)
         {

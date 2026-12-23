@@ -44,17 +44,24 @@ namespace PrintHTML
         public static void Write(string path, byte[] data)
         {
             string ending = "." + Path.GetRandomFileName(); // of the temporary file, which stands next to the real one
+            bool isReplaced = false;
             try
             {
                 path = Path.GetFullPath(path);
                 File.WriteAllBytes(path + ending, data);
-                if (File.Exists(path)) File.Replace(path + ending, path, null, ignoreMetadataErrors: true); // not every network folder can copy access rights
+                // Not every system calls it an error when only the beginning of a file fits on the disk.
+                if (new FileInfo(path + ending).Length != data.Length) throw new IOException("The disk is full.");
+                isReplaced = File.Exists(path);
+                if (isReplaced) File.Replace(path + ending, path, null, ignoreMetadataErrors: true); // not every network folder can copy access rights
                 else File.Move(path + ending, path);
             }
             catch (Exception ex)
             {
-                TryDelete(path + ending);
-                throw new IOException($"The file '{path}' cannot be written. {ex.Message.Replace(ending, "")}", ex);
+                string message = $"The file '{path}' cannot be written. {ex.Message.Replace(ending, "")}";
+                // Windows can fail after it has removed the old file. Then the temporary one is all that is left.
+                if (isReplaced && !File.Exists(path)) message += $" Its new content is in '{path + ending}'.";
+                else TryDelete(path + ending);
+                throw new IOException(message, ex);
             }
         }
 

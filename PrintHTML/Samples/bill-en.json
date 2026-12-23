@@ -1,0 +1,21 @@
+{
+  "shop": {
+    "name": "THE GARDEN CAFE",
+    "address": "12 Harbour Street, Springfield",
+    "phone": "Phone 555 0142",
+    "web": "https://example.com/garden"
+  },
+  "number": 1047,
+  "table": 7,
+  "waiter": "Alex",
+  "items": [
+    { "name": "Lentil soup", "qty": 2, "amount": 11.00 },
+    { "name": "Grilled salmon with vegetables", "qty": 1, "amount": 21.50, "note": "no butter" },
+    { "name": "Green salad", "qty": 1, "amount": 7.25 },
+    { "name": "Mineral water", "qty": 3, "amount": 8.70 }
+  ],
+  "subtotal": 48.45,
+  "discount": 4.45,
+  "total": 44.00,
+  "card": true
+}

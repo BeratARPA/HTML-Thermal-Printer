@@ -1,0 +1,22 @@
+<C11><b>{{shop.name}}</b>
+<C>{{shop.address}}
+<C>{{shop.phone}}
+<F>-
+<L>{{now:dd.MM.yyyy HH:mm}}<R>Table {{table}}
+<L>Served by: {{waiter}}<R>#{{number}}
+<F>-
+<J:L,R,R><b>Item</b>|<b>Qty</b>|<b>Amount</b>
+{{#each items}}
+<J>{{name}}{{#if note}}<br><small>{{note}}</small>{{/if}}|{{qty}}|{{amount:N2}}
+{{/each}}
+<F>-
+<L>Subtotal<R>{{subtotal:N2}}
+{{#if discount}}
+<L>Discount<R>-{{discount:N2}}
+{{/if}}
+<L11><b>TOTAL</b><R><b>{{total:N2}}</b>
+<F>-
+<C>{{#if card}}Paid by card{{else}}Paid in cash{{/if}}
+<C>Thank you, see you soon!
+<C><QR w:110>{{shop.web}}
+<CUT>

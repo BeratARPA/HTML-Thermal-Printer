@@ -1,0 +1,15 @@
+{{! Her bölüm için ayrı fiş, her birinden sonra kesilir }}
+{{#each stations}}
+<BEEP>
+<C11><b>{{name}}</b>
+<L>Masa {{../table}}<R>{{now:HH:mm}}
+<F>=
+{{#each items}}
+<L10><b>{{qty}} x {{name}}</b>
+{{#if note}}
+<L>    → {{note}}
+{{/if}}
+{{/each}}
+<F>=
+<CUT>
+{{/each}}

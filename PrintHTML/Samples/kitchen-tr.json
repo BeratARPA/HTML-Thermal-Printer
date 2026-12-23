@@ -1,0 +1,19 @@
+{
+  "table": 7,
+  "stations": [
+    {
+      "name": "IZGARA",
+      "items": [
+        { "qty": 1, "name": "İskender kebap", "note": "tereyağsız" },
+        { "qty": 2, "name": "Izgara köfte", "note": "1 az pişmiş" }
+      ]
+    },
+    {
+      "name": "BAR",
+      "items": [
+        { "qty": 3, "name": "Yayık ayranı" },
+        { "qty": 1, "name": "Limonata", "note": "buzsuz" }
+      ]
+    }
+  ]
+}

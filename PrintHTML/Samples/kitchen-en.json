@@ -1,0 +1,19 @@
+{
+  "table": 7,
+  "stations": [
+    {
+      "name": "GRILL",
+      "items": [
+        { "qty": 1, "name": "Grilled salmon", "note": "no butter" },
+        { "qty": 2, "name": "Rib eye steak", "note": "1 rare, 1 medium" }
+      ]
+    },
+    {
+      "name": "BAR",
+      "items": [
+        { "qty": 3, "name": "Mineral water" },
+        { "qty": 1, "name": "Lemonade", "note": "no ice" }
+      ]
+    }
+  ]
+}

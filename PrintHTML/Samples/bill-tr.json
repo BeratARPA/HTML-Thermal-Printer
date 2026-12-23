@@ -1,0 +1,21 @@
+{
+  "shop": {
+    "name": "ÇINARALTI LOKANTASI",
+    "address": "Sahil Cad. No: 12, Kadıköy",
+    "phone": "Tel: 0216 555 01 42",
+    "web": "https://example.com/cinaralti"
+  },
+  "number": 1047,
+  "table": 7,
+  "waiter": "Deniz",
+  "items": [
+    { "name": "Mercimek çorbası", "qty": 2, "amount": 180.00 },
+    { "name": "İskender kebap", "qty": 1, "amount": 420.00, "note": "tereyağsız" },
+    { "name": "Çoban salata", "qty": 1, "amount": 110.00 },
+    { "name": "Yayık ayranı", "qty": 3, "amount": 165.00 }
+  ],
+  "subtotal": 875.00,
+  "discount": 75.00,
+  "total": 800.00,
+  "card": true
+}

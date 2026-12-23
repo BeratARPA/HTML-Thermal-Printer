@@ -79,6 +79,68 @@ jobs:
           $picture.Save("$out\window.png")
           $service | Stop-Process
 
+      # Only once: shows the window in the log and ends the session of Windows for it
+      - name: Look at the window
+        continue-on-error: true
+        run: |
+          $out = Resolve-Path artifacts/receipts
+          $app = Resolve-Path PrintHTML/bin/Release/net471/PrintHTML.exe
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+          Add-Type @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class Session
+          {
+              delegate bool Callback(IntPtr window, IntPtr value);
+              [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback, IntPtr value);
+              [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+              [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+              public static string End(int id)
+              {
+                  var windows = new List<IntPtr>();
+                  string log = "";
+                  EnumWindows((window, value) => { uint process; GetWindowThreadProcessId(window, out process); if (process == id) windows.Add(window); return true; }, IntPtr.Zero);
+                  foreach (uint message in new uint[] { 0x11, 0x16 })
+                      foreach (IntPtr window in windows)
+                      {
+                          IntPtr result, sent = SendMessageTimeout(window, message, message == 0x16 ? new IntPtr(1) : IntPtr.Zero, new IntPtr(unchecked((int)0x80000000)), 0, 20000, out result);
+                          log += message.ToString("X") + " to " + window + ": sent " + sent + ", answer " + result + "\n";
+                      }
+                  return log;
+              }
+          }
+          '@
+          function Show-Picture($file) {
+            $picture = [Drawing.Image]::FromFile($file)
+            $jpeg = [IO.MemoryStream]::new()
+            $picture.Save($jpeg, [Drawing.Imaging.ImageFormat]::Jpeg)
+            $text = [Convert]::ToBase64String($jpeg.ToArray())
+            for ($i = 0; $i -lt $text.Length; $i += 4000) { "PICTURE $([IO.Path]::GetFileName($file)) " + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+          }
+          Show-Picture "$out\window.png"
+
+          $window = Start-Process $app -PassThru
+          $null = $window.Handle
+          for ($i = 0; $i -lt 30 -and $window.MainWindowHandle -eq 0; $i++) { Start-Sleep 1; $window.Refresh() }
+          Start-Sleep 3
+          $root = [Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle)
+          "title: $($root.Current.Name)"
+          $id = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReceiptBox')
+          $box = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $id)
+          $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("<C11>Draft 4711`n<F>-`n<L>Tea<R>2.50`n<C><QR w:120>https://example.com")
+          Start-Sleep 3
+          $screen = [Windows.Forms.SystemInformation]::VirtualScreen
+          $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+          $picture.Save("$out\draft.png")
+          Show-Picture "$out\draft.png"
+          [Session]::End($window.Id)
+          "ended: $($window.WaitForExit(20000)), exit code $($window.ExitCode)"
+          $settings = Get-ChildItem $env:APPDATA\PrintHTML -Recurse -File
+          $settings | ForEach-Object { "$($_.FullName) $($_.Length)" }
+          "draft kept: $([bool]($settings | Select-String 4711))"
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:

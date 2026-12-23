@@ -435,12 +435,14 @@ namespace PrintHTML.Tests
                 Task<HttpResponseMessage> printing = Post("/print", "x", "text/plain");
                 Assert.True(printed.Wait(TimeSpan.FromSeconds(20)));
 
-                Task stopping = Task.Run(server.Dispose);
-                Assert.NotSame(stopping, await Task.WhenAny(stopping, Task.Delay(100)));
+                // Task.Delay would need the thread pool, and other tests can keep that busy for seconds.
+                var stopping = new Thread(server.Dispose);
+                stopping.Start();
+                Assert.False(stopping.Join(100));
                 goOn.Set();
 
                 Assert.Equal("200 {\"ok\":true}", await Read(await printing));
-                await stopping;
+                stopping.Join();
             }
         }
 

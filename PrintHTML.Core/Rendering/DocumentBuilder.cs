@@ -540,6 +540,7 @@ namespace PrintHTML.Core.Rendering
         /// <summary>Adds an element that became a column; its width was already taken into account.</summary>
         private void AddItem(HtmlNode node, Flow flow)
         {
+            if (!node.IsText) node.Style.Float = FloatKind.None; // it stands at its place now, AddNode must not move it again
             if (node.IsText || node.Name.StartsWith("ph-", StringComparison.Ordinal) && node.Name != "ph-part") AddNode(node, flow);
             else AddBlock(node, flow, fillWidth: true);
         }

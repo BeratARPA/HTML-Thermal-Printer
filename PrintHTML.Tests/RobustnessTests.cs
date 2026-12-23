@@ -69,9 +69,35 @@ namespace PrintHTML.Tests
 
         [Theory]
         [MemberData(nameof(Cases))]
-        public void Strange_content_prints_something_and_ends_soon(string name)
+        public void Strange_content_prints_something_and_ends_soon(string name) => PrintSoon(Inputs[name]());
+
+        /// <summary>A rule such as ".row > * { float: left }" also reaches codes and line tags.</summary>
+        [Theory]
+        [InlineData("float:left")]
+        [InlineData("float:right")]
+        [InlineData("position:absolute;right:0")]
+        [InlineData("display:block")]
+        [InlineData("display:inline-block")]
+        [InlineData("display:inline-block;width:40%")]
+        [InlineData("display:flex")]
+        [InlineData("display:flex;flex-direction:column")]
+        [InlineData("display:grid;grid-template-columns:1fr 1fr")]
+        [InlineData("display:list-item")]
+        [InlineData("display:table")]
+        [InlineData("display:table-row")]
+        [InlineData("display:table-cell")]
+        public void Every_element_can_stand_everywhere(string rule)
         {
-            string markup = Inputs[name]();
+            const string elements = "<L>a<C>b<R>c\n<J>a|b\n<BX>box\n<F>-\n<ascii>A\n<C><QR w:50>1\n<BARCODE>123\n<FEED:2>\n<CUT>\n"
+                + "<div>text<br><p>p</p><hr><span>s</span><qr w:50>1</qr><barcode>123</barcode><img src='x'><ul><li>1<li>2</ul><table><caption>c</caption><tr><td>1<td>2</table></div>";
+            PrintSoon("<style>*{" + rule + "}</style>\n" + elements);
+            PrintSoon("<style>:nth-child(2n){" + rule + "}</style>\n" + elements);
+            PrintSoon("<style>div *{" + rule + "} *{float:left}</style>\n" + elements);
+            PrintSoon("<style>div{" + rule + "} div *{float:right}</style>\n" + elements);
+        }
+
+        private static void PrintSoon(string markup)
+        {
             var clock = Stopwatch.StartNew();
             ExceptionDispatchInfo? error = null;
             long stack = 0;

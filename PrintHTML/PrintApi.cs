@@ -29,10 +29,10 @@ namespace PrintHTML
         }
 
         /// <summary>The printer the service was started with; null = the default printer of Windows.</summary>
-        private string? OwnPrinter => string.IsNullOrWhiteSpace(_options.Defaults.PrinterName) ? null : _options.Defaults.PrinterName!.Trim();
+        private static string? OwnPrinter(PrintOptions defaults) => string.IsNullOrWhiteSpace(defaults.PrinterName) ? null : defaults.PrinterName!.Trim();
 
         /// <summary>Returns the bytes of the answer, or null when the client sent nothing.</summary>
-        /// <param name="stop">Ends waiting for the client.</param>
+        /// <param name="stop">Ends waiting for the client. A receipt that is not being printed yet is not printed any more.</param>
         public async Task<byte[]?> AnswerAsync(Stream stream, CancellationToken stop)
         {
             HttpRequest? request = null;
@@ -53,7 +53,7 @@ namespace PrintHTML
                     _rules.CheckToken(request);
                     CheckAddress(request);
                     await request.ReadBodyAsync(Task.Delay(_options.BodyTimeout, stop));
-                    answer = await AnswerAsync(request);
+                    answer = await AnswerAsync(request, stop);
                 }
             }
             catch (HttpException ex)
@@ -102,27 +102,33 @@ namespace PrintHTML
             if (!isPost && request.Method != "GET" && request.Method != "HEAD") throw new HttpException(405, $"Use GET for {request.Path}.", "Allow: GET, HEAD, OPTIONS");
         }
 
-        private async Task<HttpResponse> AnswerAsync(HttpRequest request)
+        private async Task<HttpResponse> AnswerAsync(HttpRequest request, CancellationToken stop)
         {
             switch (request.Path)
             {
-                case "/print": return await PrintAsync(request);
+                case "/print": return await PrintAsync(request, stop);
                 case "/preview": return await PreviewAsync(request);
                 case "/printers": return await ListPrintersAsync();
                 default: return HttpResponse.FromJson($"{{\"name\":\"PrintHTML\",\"version\":\"{typeof(PrintApi).Assembly.GetName().Version!.ToString(3)}\"}}");
             }
         }
 
-        private async Task<HttpResponse> PrintAsync(HttpRequest request)
+        private async Task<HttpResponse> PrintAsync(HttpRequest request, CancellationToken stop)
         {
-            string? printer = OwnPrinter, error = null;
+            PrintOptions defaults = _options.Defaults; // The user can choose others at any time.
+            string? printer = defaults.PrinterName, error = null;
             try
             {
-                var job = new PrintRequest(request, _options.Defaults);
+                var job = new PrintRequest(request, defaults);
                 printer = job.Options.PrinterName;
-                CheckPrinter(printer);
-                await _printers.PrintAsync(job.Content, job.Options);
+                CheckPrinter(printer, defaults);
+                await _printers.PrintAsync(job.Content, job.Options, stop);
                 return HttpResponse.FromJson("{\"ok\":true}");
+            }
+            catch (OperationCanceledException)
+            {
+                error = "The print service was stopped before the receipt was printed. Start it again, then send the receipt again.";
+                throw new HttpException(503, error);
             }
             catch (Exception ex)
             {
@@ -144,8 +150,9 @@ namespace PrintHTML
 
         private async Task<HttpResponse> PreviewAsync(HttpRequest request)
         {
-            var job = new PrintRequest(request, _options.Defaults);
-            CheckPrinter(job.Options.PrinterName);
+            PrintOptions defaults = _options.Defaults;
+            var job = new PrintRequest(request, defaults);
+            CheckPrinter(job.Options.PrinterName, defaults);
             byte[] picture = new byte[0];
             await AsyncPrintTask.RunAsync(() => { picture = _printers.RenderPng(job.Content, job.Options); });
             return new HttpResponse(200, "image/png", picture);
@@ -153,7 +160,7 @@ namespace PrintHTML
 
         private async Task<HttpResponse> ListPrintersAsync()
         {
-            string? standard = OwnPrinter ?? PrinterInfo.GetDefaultPrinterName();
+            string? standard = OwnPrinter(_options.Defaults) ?? PrinterInfo.GetDefaultPrinterName();
             var names = new List<string>();
             try
             {
@@ -181,9 +188,9 @@ namespace PrintHTML
         /// <summary>
         /// Allows the printer the service was started with and the installed ones. Nobody may use this computer to connect to other addresses.
         /// </summary>
-        private void CheckPrinter(string? name)
+        private static void CheckPrinter(string? name, PrintOptions defaults)
         {
-            if (string.IsNullOrWhiteSpace(name) || name!.Trim().Equals(OwnPrinter, StringComparison.OrdinalIgnoreCase)) return;
+            if (string.IsNullOrWhiteSpace(name) || name!.Trim().Equals(OwnPrinter(defaults), StringComparison.OrdinalIgnoreCase)) return;
             bool IsInstalled() => PrinterInfo.GetPrinterNames().Contains(name.Trim(), StringComparer.OrdinalIgnoreCase);
             if (IsInstalled()) return;
             PrinterInfo.ResetCache(); // It may be new.

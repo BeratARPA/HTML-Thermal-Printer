@@ -165,6 +165,7 @@ Besides `content` and `data`, the JSON may have `printer`, `paperWidth`, `charac
 - An icon next to the clock shows that the service is running. Its menu can start it together with Windows.
 - What the command does not name comes from the settings of the app: port, password and allowed pages, and without `--printer` also the printer and its paper.
 - Content without `data` is printed as it is. Send `"data": {}` when it contains placeholders such as `{{now}}`.
+- Send the text as UTF-8. Windows PowerShell 5 only does so with `-ContentType "application/json; charset=utf-8"`.
 
 ## Good to know
 

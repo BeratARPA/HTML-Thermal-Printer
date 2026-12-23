@@ -20,13 +20,14 @@ namespace PrintHTML
         private readonly HashSet<string> _origins;
         private readonly string _token;
 
-        /// <exception cref="PrintException">An allowed web page is not an address, or the token cannot be sent.</exception>
+        /// <exception cref="PrintException">An allowed web page is not an address, or the token is empty or cannot be sent.</exception>
         public AccessRules(PrintServerOptions options)
         {
             _everyPage = options.AllowedOrigins.Contains("*");
             _origins = new HashSet<string>(options.AllowedOrigins.Where(page => page != "*").Select(page => ToOrigin(page)
                 ?? throw new PrintException($"'{page}' is not the address of a web page. Example: https://pos.example.com")), StringComparer.OrdinalIgnoreCase);
             _token = (options.Token ?? "").Trim();
+            if (options.Token != null && _token.Length == 0) throw new PrintException("The token is empty. Choose a text for it, or start the service without a token.");
             if (_token.Any(c => c < ' ' || c > '~'))
                 throw new PrintException("The token may only have English letters, digits and signs, because browsers cannot send others.");
         }

@@ -86,6 +86,7 @@ namespace PrintHTML
                 case "jobname": Options.JobName = Text(name, value); break;
                 case "printer":
                     string printer = Text(name, value).Trim();
+                    if (printer.Length > 260) throw Wrong($"{name} is longer than the name of any printer.");
                     if (printer.Length > 0) Options.PrinterName = printer; // An empty field of a form means the printer of the service.
                     break;
                 case "mode":
@@ -95,8 +96,9 @@ namespace PrintHTML
                     else throw Wrong($"{name} has to be driver or escpos.");
                     break;
                 case "culture":
-                    Options.Culture = CommandLine.FindCulture(Text(name, value))
-                        ?? throw Wrong($"{name} has to be the name of a language and a country, for example tr-TR.");
+                    string culture = Text(name, value).Trim();
+                    if (culture.Length > 0)
+                        Options.Culture = CommandLine.FindCulture(culture) ?? throw Wrong($"{name} has to be the name of a language and a country, for example tr-TR.");
                     break;
             }
         }

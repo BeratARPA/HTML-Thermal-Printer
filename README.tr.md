@@ -167,6 +167,7 @@ JSON içinde `content` ve `data` dışında `printer`, `paperWidth`, `characters
 - Saatin yanındaki simge servisin çalıştığını gösterir. Menüsünden Windows ile birlikte başlatılması seçilebilir.
 - Komutta yazılmayanlar uygulamanın ayarlarından alınır: port, parola ve izin verilen sayfalar; `--printer` yoksa yazıcı ve kağıdı da.
 - `data` gönderilmezse içerik olduğu gibi basılır. İçinde `{{now}}` gibi yer tutucular varsa `"data": {}` gönderin.
+- Metni UTF-8 olarak gönderin. Windows PowerShell 5 bunu yalnızca `-ContentType "application/json; charset=utf-8"` ile yapar.
 
 ## Bilmekte fayda var
 

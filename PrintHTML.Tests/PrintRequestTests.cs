@@ -59,7 +59,7 @@ namespace PrintHTML.Tests
             Assert.All(Values(new PrintOptions()).Zip(Values(defaults), (standard, value) => (standard, value)), pair => Assert.NotEqual(pair.standard, pair.value));
             object?[] before = Values(defaults);
 
-            Assert.Equal(before, Values(new PrintRequest(TestRequest.Post("/print", Json, "{\"content\":\"\",\"printer\":\" \",\"copies\":null}"), defaults).Options));
+            Assert.Equal(before, Values(new PrintRequest(TestRequest.Post("/print", Json, "{\"content\":\"\",\"printer\":\" \",\"culture\":\"\",\"copies\":null}"), defaults).Options));
 
             var changed = new PrintRequest(TestRequest.Post("/print?copies=1&mode=driver&cutPaper=false&openCashDrawer=0&dpi=0&paperWidth=0&charactersPerLine=0", "", "x"), defaults);
             Assert.Equal(new object[] { 1, PrintMode.Driver, false, false, 0, 0.0, 0 }, new object[]
@@ -178,9 +178,19 @@ namespace PrintHTML.Tests
             Assert.True(request.Options.OpenCashDrawer);
         }
 
-        [Fact]
-        public void An_endless_name_does_not_come_back()
-            => Assert.True(Fail(TestRequest.Post("/print", Json, "{\"" + new string('x', 100000) + "\":1}")).Message.Length < 300);
+        [Theory]
+        [InlineData("tr")]
+        [InlineData("TR-tr")]
+        [InlineData("az-Latn-AZ")]
+        [InlineData("zh-CN")] // Modern .NET lists it only as zh-Hans-CN.
+        public void The_languages_of_Windows_are_known(string culture)
+            => Assert.Equal(culture, new PrintRequest(TestRequest.Post("/print?culture=" + culture, "text/plain", "x"), new PrintOptions()).Options.Culture!.Name, ignoreCase: true);
+
+        [Theory]
+        [InlineData("{\"#\":1}")]
+        [InlineData("{\"content\":\"x\",\"printer\":\"#\"}")]
+        public void An_endless_name_does_not_come_back(string body)
+            => Assert.InRange(Fail(TestRequest.Post("/print", Json, body.Replace("#", new string('x', 100000)))).Message.Length, 1, 300);
 
         private static HttpException Fail(HttpRequest request) => Assert.Throws<HttpException>(() => new PrintRequest(request, new PrintOptions()));
     }

@@ -13,6 +13,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using PrintHTML.Core.Helpers;
 using PrintHTML.Core.Services;
 using PrintHTML.Core.Templates;
 using Xunit;
@@ -248,6 +249,18 @@ namespace PrintHTML.Tests
         }
 
         [Fact]
+        public async Task Paths_in_error_texts_stay_on_this_computer()
+        {
+            Start();
+
+            string answer = await Read(await Post("/print", "{\"content\":\"{{#if C:\\\\Users\\\\Ayşe x y}}\",\"data\":{}}", "application/json"));
+
+            Assert.StartsWith("400 {\"ok\":false,\"error\":\"The template cannot be filled: ", answer);
+            Assert.DoesNotContain("Users", answer);
+            Assert.Contains(@"C:\Users\Ayşe", Assert.Single(_finished).Error); // The person at the computer may know.
+        }
+
+        [Fact]
         public void Text_of_a_request_never_becomes_a_header_of_the_answer()
         {
             string answer = Send(Start(), "POST /print?printer=x%0D%0AX-Evil:+1%0D%0A%0D%0A HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nHello");
@@ -269,6 +282,32 @@ namespace PrintHTML.Tests
             Assert.Contains("(line 1, column 1)", template);
             Assert.All(_finished, job => Assert.Equal(_printer.Address, job.Printer));
             Assert.Equal(new[] { "{\"ok\":false,\"error\":null}", template.Substring(4), setting.Substring(4) }, _finished.Select(job => "{\"ok\":false,\"error\":" + Json.Quote(job.Error) + "}"));
+        }
+
+        [Fact]
+        public async Task Another_printer_can_be_chosen_while_receipts_arrive()
+        {
+            PrintServerOptions options = null!;
+            Start(started => options = started);
+            string body = "{\"content\":\"x\",\"data\":\"" + new string('x', 200000) + "\"}"; // Reading it takes long enough for a change.
+            using (var end = new CancellationTokenSource())
+            {
+                PrintOptions[] choices = { options.Defaults, new PrintOptions { PrinterName = _printer.Address + "/" } }; // two names for the same printer
+                Task choosing = Task.Run(() =>
+                {
+                    for (int i = 0; !end.IsCancellationRequested; i ^= 1)
+                    {
+                        options.Defaults = choices[i];
+                        Thread.Yield();
+                    }
+                });
+
+                string[] answers = await Task.WhenAll(Enumerable.Range(0, 30).Select(async number => await Read(await Post("/print", body, "application/json"))));
+                end.Cancel();
+                await choosing;
+
+                Assert.All(answers, answer => Assert.Equal("200 {\"ok\":true}", answer));
+            }
         }
 
         [Fact]
@@ -300,6 +339,27 @@ namespace PrintHTML.Tests
 
             Assert.StartsWith("HTTP/1.1 413 ", answer);
             Assert.EndsWith("}", answer);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)] // It ends its side of the connection right after the request.
+        public void A_client_that_reads_late_gets_the_whole_answer(bool endsFirst)
+        {
+            PrintServer server = Start();
+            string content = string.Concat(Enumerable.Range(1, 300).Select(number => $"{number * 7919}\n"));
+            using (TcpClient client = Connect(server, bufferSize: 4096))
+            {
+                string answer = Send(client, $"POST /preview?dpi=600 HTTP/1.1\r\nHost: localhost\r\nContent-Length: {content.Length}\r\n\r\n{content}", beforeReading: () =>
+                {
+                    if (endsFirst) client.Client.Shutdown(SocketShutdown.Send);
+                    Assert.True(SpinWait.SpinUntil(() => client.Available > 0, 20000));
+                    Thread.Sleep(200); // The service has sent the rest too, but most of it does not fit into the small buffer.
+                });
+
+                Assert.StartsWith("HTTP/1.1 200 ", answer);
+                Assert.Contains("IEND", answer); // The end of every PNG picture.
+            }
         }
 
         [Theory]
@@ -356,18 +416,27 @@ namespace PrintHTML.Tests
         [Fact]
         public async Task Too_many_clients_are_asked_to_come_back_later()
         {
-            PrintServer server = Start(options => options.BusyTimeout = TimeSpan.FromMilliseconds(100));
+            PrintServer server = Start(options => options.BusyTimeout = TimeSpan.FromMilliseconds(300));
             List<TcpClient> clients = Enumerable.Range(0, 32).Select(number => Connect(server)).ToList();
             try
             {
-                Assert.StartsWith("HTTP/1.1 503 ", Send(server, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+                await WaitFor(HttpStatusCode.ServiceUnavailable);
+                var watch = Stopwatch.StartNew();
+                string[] answers = await Task.WhenAll(Enumerable.Range(0, 20).Select(async number => await Read(await _client.GetAsync("/"))));
+
+                Assert.All(answers, answer => Assert.StartsWith("503 {\"ok\":false,", answer));
+                Assert.InRange(watch.Elapsed.TotalSeconds, 0, 4); // They wait at the same time. One after the other it would take 6 s.
             }
             finally
             {
                 clients.ForEach(client => client.Close());
             }
+            await WaitFor(HttpStatusCode.OK);
 
-            for (int i = 0; (await _client.GetAsync("/")).StatusCode != HttpStatusCode.OK; i++) Assert.True(i < 100, "The service stays busy.");
+            async Task WaitFor(HttpStatusCode status)
+            {
+                for (int i = 0; (await _client.GetAsync("/")).StatusCode != status; i++) Assert.True(i < 100, $"The service never answers {status}.");
+            }
         }
 
         [Fact]
@@ -397,6 +466,7 @@ namespace PrintHTML.Tests
 
             var second = new PrintServer(new PrintServerOptions { Port = port });
             Assert.StartsWith($"Port {port} is already in use.", Assert.Throws<PrintException>(second.Start).Message);
+            Assert.Throws<ObjectDisposedException>(second.Start); // It must not look as if it worked now.
             second.Dispose();
 
             Assert.StartsWith("200 ", await Read(await _client.GetAsync("/")));
@@ -412,12 +482,19 @@ namespace PrintHTML.Tests
         public async Task The_port_is_free_again_after_the_service_has_stopped()
         {
             PrintServer server = Start();
-            Assert.StartsWith("200 ", await Read(await _client.GetAsync("/")));
-            server.Dispose();
-            server.Dispose();
+            int port = PortOf(server);
+            using (TcpClient idle = Connect(server), answered = Connect(server))
+            {
+                Assert.StartsWith("HTTP/1.1 200 ", Send(answered, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+                server.Dispose();
 
-            Start(options => options.Port = PortOf(server));
-            Assert.StartsWith("200 ", await Read(await _client.GetAsync("/")));
+                // Both clients still keep their end open. As long as something is left of such a connection, the port is in use for Windows.
+                bool IsLeft() => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections()
+                    .Any(connection => connection.LocalEndPoint.Port == port && connection.State != TcpState.TimeWait);
+                Assert.True(SpinWait.SpinUntil(() => !IsLeft(), 1000));
+                Start(options => options.Port = port);
+                Assert.StartsWith("200 ", await Read(await _client.GetAsync("/")));
+            }
         }
 
         [Fact]
@@ -447,12 +524,42 @@ namespace PrintHTML.Tests
         }
 
         [Fact]
+        public async Task Receipts_that_still_wait_when_the_service_stops_are_not_printed()
+        {
+            using (var arrived = new ManualResetEventSlim())
+            using (var goOn = new ManualResetEventSlim())
+            {
+                IEnumerable<string> Lines()
+                {
+                    arrived.Set();
+                    yield return "x";
+                }
+
+                PrintServer server = Start(options => options.Defaults.Data = Lines());
+                Task other = AsyncPrintTask.RunAsync(() => goOn.Wait(TimeSpan.FromSeconds(20))); // a receipt that takes long
+                Task<HttpResponseMessage> waiting = Post("/print", "{{#each .}}{{.}}{{/each}}", "text/plain");
+                Assert.True(arrived.Wait(TimeSpan.FromSeconds(20)));
+                server.Dispose();
+                goOn.Set();
+                await other;
+
+                // Without an answer the client would send the receipt again although it is printed later.
+                string answer = await Read(await waiting);
+                Assert.StartsWith("503 {\"ok\":false,\"error\":\"The print service was stopped before the receipt was printed.", answer);
+                Assert.Contains(Json.Quote(Assert.Single(_finished).Error), answer);
+                await AsyncPrintTask.RunAsync(() => { });
+                Assert.Equal(0, _printer.WaitingJobs);
+            }
+        }
+
+        [Fact]
         public void Idle_connections_do_not_delay_the_end_of_the_service()
         {
             PrintServer server = Start();
-            using (Connect(server))
+            using (TcpClient idle = Connect(server), other = Connect(server))
             {
-                Assert.StartsWith("HTTP/1.1 200 ", Send(server, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")); // Now the service knows the other connection, too.
+                // After this answer the service knows both connections. The other client has ended its side, so only the idle one could cause a delay.
+                Assert.StartsWith("HTTP/1.1 200 ", Send(other, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", () => other.Client.Shutdown(SocketShutdown.Send)));
 
                 var watch = Stopwatch.StartNew();
                 server.Dispose();
@@ -480,9 +587,9 @@ namespace PrintHTML.Tests
         /// <summary>For example "200 {"ok":true}".</summary>
         private static async Task<string> Read(HttpResponseMessage answer) => (int)answer.StatusCode + " " + await answer.Content.ReadAsStringAsync();
 
-        private static TcpClient Connect(PrintServer server)
+        private static TcpClient Connect(PrintServer server, int bufferSize = 64 * 1024)
         {
-            var client = new TcpClient();
+            var client = new TcpClient { ReceiveBufferSize = bufferSize, ReceiveTimeout = 30000, SendTimeout = 30000 };
             client.Connect(IPAddress.Loopback, PortOf(server));
             return client;
         }
@@ -490,14 +597,16 @@ namespace PrintHTML.Tests
         /// <summary>Sends exactly this and returns everything that comes back until the service closes the connection.</summary>
         private static string Send(PrintServer server, string request)
         {
-            using (TcpClient client = Connect(server))
-            using (NetworkStream stream = client.GetStream())
-            {
-                stream.ReadTimeout = stream.WriteTimeout = 30000;
-                byte[] bytes = Encoding.ASCII.GetBytes(request);
-                stream.Write(bytes, 0, bytes.Length);
-                using (var reader = new StreamReader(stream, Encoding.UTF8)) return reader.ReadToEnd();
-            }
+            using (TcpClient client = Connect(server)) return Send(client, request);
+        }
+
+        private static string Send(TcpClient client, string request, Action? beforeReading = null)
+        {
+            NetworkStream stream = client.GetStream();
+            byte[] bytes = Encoding.ASCII.GetBytes(request);
+            stream.Write(bytes, 0, bytes.Length);
+            beforeReading?.Invoke();
+            return new StreamReader(stream, Encoding.UTF8).ReadToEnd();
         }
 
         /// <summary>The dots that the library itself prints for this content.</summary>

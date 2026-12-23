@@ -158,8 +158,11 @@ namespace PrintHTML.Tests
             Assert.Equal(new[] { "WWW-Authenticate: Bearer" }, error.Headers);
         }
 
-        [Fact]
-        public void A_token_that_browsers_cannot_send_is_an_error()
-            => Assert.Throws<PrintException>(() => new AccessRules(new PrintServerOptions { Token = "şifre" }));
+        [Theory]
+        [InlineData("şifre")] // browsers cannot send it
+        [InlineData("")] // The service would be open for everyone, and nobody would notice.
+        [InlineData(" \t")]
+        public void A_token_that_cannot_work_is_an_error(string token)
+            => Assert.Contains("token", Assert.Throws<PrintException>(() => new AccessRules(new PrintServerOptions { Token = token })).Message);
     }
 }

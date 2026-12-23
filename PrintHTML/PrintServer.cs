@@ -18,7 +18,7 @@ namespace PrintHTML
     {
         private const int MaxConnections = 32;
         private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(10);
-        private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(3);
 
         private readonly PrintServerOptions _options;
@@ -37,12 +37,13 @@ namespace PrintHTML
         /// <summary>For example "http://localhost:9123"; known after <see cref="Start"/>.</summary>
         public string Address => "http://localhost:" + _port;
 
-        /// <summary>Raised on a background thread after every POST /print that was printed, or that failed because of its content or the printer.</summary>
+        /// <summary>Raised after every POST /print whose content arrived, printed or not. It can come on any thread.</summary>
         public event Action<PrintServerJob>? Finished;
 
-        /// <exception cref="PrintException">The port cannot be used, or one of the options is wrong.</exception>
+        /// <exception cref="PrintException">The port cannot be used, or one of the options is wrong. Another try needs a new object.</exception>
         public void Start()
         {
+            if (_stop.IsCancellationRequested) throw new ObjectDisposedException(nameof(PrintServer));
             var api = new PrintApi(_options, job => Finished?.Invoke(job));
             if (_port < 0 || _port > IPEndPoint.MaxPort) throw new PrintException($"There is no port {_port}. Choose a number from 1 to {IPEndPoint.MaxPort}.");
             foreach (IPAddress address in new[] { IPAddress.Loopback, IPAddress.IPv6Loopback })
@@ -70,7 +71,7 @@ namespace PrintHTML
             foreach (TcpListener listener in _listeners) Task.Run(() => AcceptAsync(listener, api));
         }
 
-        /// <summary>Stops the service. Jobs that are being printed get a moment to end.</summary>
+        /// <summary>Stops the service. A receipt that is being printed gets a moment to end, those that still wait are not printed.</summary>
         public void Dispose()
         {
             _stop.Cancel();
@@ -83,43 +84,44 @@ namespace PrintHTML
         {
             while (!_stop.IsCancellationRequested)
             {
-                TcpClient? client = null;
                 try
                 {
-                    client = await listener.AcceptTcpClientAsync();
-                    bool isFree = await _free.WaitAsync(_options.BusyTimeout, _stop.Token);
-                    Task serving = Task.Run(() => ServeAsync(client, isFree ? api : null));
+                    TcpClient client = await listener.AcceptTcpClientAsync();
+                    Task serving = Task.Run(() => ServeAsync(client, api));
                     _connections[client] = serving;
                     _ = serving.ContinueWith(ended => _connections.TryRemove(client, out Task? _));
                 }
                 catch (Exception)
                 {
                     // The client is gone already, or the service stops. The short pause saves the processor when an error comes again and again.
-                    client?.Close();
                     await Task.Delay(10);
                 }
             }
         }
 
-        /// <param name="api">Null when too many clients are connected.</param>
-        private async Task ServeAsync(TcpClient client, PrintApi? api)
+        private async Task ServeAsync(TcpClient client, PrintApi api)
         {
+            bool isFree = false;
             try
             {
+                // Now closing resets a connection whose client keeps its side open. Otherwise Windows would count the port
+                // as used until the client closes it too, and the service could not start again.
+                client.LingerState = new LingerOption(true, 0);
+                isFree = await _free.WaitAsync(_options.BusyTimeout, _stop.Token);
                 NetworkStream stream = client.GetStream();
-                byte[]? answer = api == null
-                    ? HttpResponse.Error(503, "The print service is busy. Try again in a moment.").ToBytes()
-                    : await api.AnswerAsync(stream, _stop.Token);
+                byte[]? answer = isFree
+                    ? await api.AnswerAsync(stream, _stop.Token)
+                    : HttpResponse.Error(503, "The print service is busy. Try again in a moment.").ToBytes();
                 if (answer == null || !await stream.WriteAsync(answer, 0, answer.Length).EndsBefore(Task.Delay(SendTimeout))) return;
 
-                // Closing at once would reset the connection when something is left to read, and the client could lose the answer.
-                // Windows also gives an exclusive port free only after both sides have ended their connections.
+                // A reset takes away what the client has not read yet, so it gets time to read the answer and to end its side.
                 client.Client.Shutdown(SocketShutdown.Send);
                 Task end = Task.Delay(CloseTimeout);
                 var rest = new byte[64 * 1024];
                 Task<int> reading;
                 do reading = stream.ReadAsync(rest, 0, rest.Length);
                 while (await reading.EndsBefore(end) && await reading > 0);
+                if (reading.IsCompleted) client.LingerState = new LingerOption(false, 0); // It has ended its side, but may still read.
             }
             catch (Exception)
             {
@@ -128,7 +130,7 @@ namespace PrintHTML
             finally
             {
                 client.Close();
-                if (api != null) _free.Release();
+                if (isFree) _free.Release();
             }
         }
     }

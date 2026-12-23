@@ -22,9 +22,11 @@ namespace PrintHTML.Core.Rendering
         public int Row { get; }
         public int Column { get; }
         public int RowSpan { get; }
-        public int ColumnSpan { get; }
+        public int ColumnSpan { get; private set; }
         public int EndRow => Row + RowSpan;
         public int EndColumn => Column + ColumnSpan;
+
+        public void EndAt(int column) => ColumnSpan = Math.Min(ColumnSpan, column - Column);
     }
 
     /// <summary>Finds out which cell of a table goes where and which border lies between two cells.</summary>
@@ -48,7 +50,12 @@ namespace PrintHTML.Core.Rendering
             Rows = header.Concat(body).Concat(footer).Where(row => row.Cells.Count > 0).ToList();
             foreach (GridRow row in Rows) _slots.Add(Array.Empty<GridCell?>());
             for (int i = 0; i < Rows.Count; i++) Place(i);
-            ColumnCount = Cells.Count == 0 ? 0 : Cells.Max(cell => cell.EndColumn);
+            if (Cells.Count == 0) return;
+
+            // colspan="10" in a table with three columns means all of them.
+            ColumnCount = Math.Max(Cells.Max(cell => cell.Column) + 1, Math.Min(Columns.Count, Cells.Max(cell => cell.EndColumn)));
+            foreach (GridCell cell in Cells) cell.EndAt(ColumnCount);
+            for (int i = 0; i < _slots.Count; i++) _slots[i] = _slots[i].Take(ColumnCount).ToArray();
         }
 
         public List<HtmlNode> Captions { get; } = new List<HtmlNode>();
@@ -58,6 +65,9 @@ namespace PrintHTML.Core.Rendering
 
         /// <summary>Extra distance between cells; like in browsers it does not apply to collapsed borders.</summary>
         public double Spacing => _table.CollapseBorders ? 0 : _table.BorderSpacing;
+
+        /// <summary>Less than 1 when the paper is too narrow for the padding at the sides of the cells.</summary>
+        public double PaddingScale { get; set; } = 1;
 
         /// <summary>True when the first column stands at the right.</summary>
         public bool IsMirrored => _table.IsRightToLeft;
@@ -142,9 +152,12 @@ namespace PrintHTML.Core.Rendering
         }
 
         private static int Span(HtmlNode node, string attribute)
-            => int.TryParse(node[attribute], NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out int span)
-                ? Math.Max(1, Math.Min(MaxColumns, span))
-                : 1;
+        {
+            // Browsers read the digits at the beginning, and many receipts have colspan="100%".
+            string digits = new string((node[attribute] ?? "").Trim().TakeWhile(c => c >= '0' && c <= '9').ToArray());
+            return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int span) ? Math.Max(1, Math.Min(MaxColumns, span))
+                : digits.Length > 0 ? MaxColumns : 1;
+        }
 
         public GridCell? CellAt(int row, int column)
             => row >= 0 && row < _slots.Count && column >= 0 && column < _slots[row].Length ? _slots[row][column] : null;

@@ -94,6 +94,10 @@ ph-box { border: 1px solid; padding: 2px 6px }";
             // Lengths in em need the final font size, so it comes first. Alignment depends on the direction.
             foreach (CssDeclaration declaration in declarations) SetFontSizeAndDirection(style, parent, declaration.Property, declaration.Value);
             foreach (CssDeclaration declaration in declarations) Set(style, parent, declaration.Property, declaration.Value);
+            SetPosition(style, declarations);
+            // Floating elements and the items of a flex container are blocks, and only pictures have a size in the middle of a text.
+            if (style.IsInline && (style.Float != FloatKind.None || parent.Display == DisplayKind.Flex)) style.Display = DisplayKind.Block;
+            if (style.Display == DisplayKind.Inline && node.Name != "img") style.Width = style.MinWidth = style.MaxWidth = style.Height = Length.Auto;
             if (node["lang"] is string language) style.Language = GetLanguage(language);
             node.Style = style;
             if (node.Name == "html") _rootFontSize = style.FontSize;
@@ -138,6 +142,26 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                 if (value == null) declarations.RemoveAt(i);
                 else declarations[i] = new CssDeclaration(declaration.Property, value);
             }
+        }
+
+        /// <summary>
+        /// Paper without an end has no positions. What an author puts at the right edge floats there, and other text at least keeps its
+        /// distance, because "2" and "12,50" without a blank would read as another amount.
+        /// </summary>
+        private static void SetPosition(ComputedStyle style, List<CssDeclaration> declarations)
+        {
+            string Last(string property)
+            {
+                string value = "auto";
+                foreach (CssDeclaration declaration in declarations)
+                    if (declaration.Property == property) value = declaration.Value.ToLowerInvariant();
+                return value;
+            }
+
+            string position = Last("position");
+            if ((position != "absolute" && position != "fixed") || style.Float != FloatKind.None) return;
+            if (Last("right") != "auto" && Last("left") == "auto") style.Float = FloatKind.Right;
+            else if (style.IsInline && style.MarginLeft.Resolve(1) == 0) style.MarginLeft = Length.Pixels(style.FontSize / 2);
         }
 
         // ---------------------------------------------------------------- grid
@@ -256,6 +280,9 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                 if (!string.IsNullOrWhiteSpace(value)) declarations.Add(new CssDeclaration(property, value!));
             }
 
+            // Tables, columns and cells ignore a width of zero.
+            void AddWidth() => Add("width", node["width"]?.Trim().TrimStart('0') is "" or "%" or "px" ? null : node["width"]);
+
             string? align = node["align"]?.ToLowerInvariant();
             switch (node.Name)
             {
@@ -282,7 +309,7 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                     if (align != "right") Add("margin-right", "auto");
                     return;
                 case "table":
-                    Add("width", node["width"]);
+                    AddWidth();
                     Add("background-color", node["bgcolor"]);
                     if (align == "center" || align == "right") Add("margin-left", "auto");
                     if (align == "center") Add("margin-right", "auto");
@@ -291,11 +318,11 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                     return;
                 case "col":
                 case "colgroup":
-                    Add("width", node["width"]);
+                    AddWidth();
                     return;
                 case "td":
                 case "th":
-                    Add("width", node["width"]);
+                    AddWidth();
                     if (node["nowrap"] != null) Add("white-space", "nowrap");
                     HtmlNode? table = node.Parent;
                     while (table != null && table.Name != "table") table = table.Parent;
@@ -437,6 +464,7 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                     break;
                 case "clear": style.Clear = keyword != "none"; break;
                 case "width": SetSize(style, value, ref style.Width); break;
+                case "min-width": SetSize(style, value, ref style.MinWidth); break;
                 case "max-width": SetSize(style, value, ref style.MaxWidth); break;
                 case "height": SetSize(style, value, ref style.Height); break;
 
@@ -457,7 +485,8 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                     if (TryLength(style, CssValue.Split(value, ' ')[0], out Length spacing)) style.BorderSpacing = spacing.Resolve(0);
                     break;
 
-                case "justify-content": SetJustify(style, keyword); break;
+                case "justify-content": SetJustify(ref style.Justify, keyword); break;
+                case "align-items": SetJustify(ref style.AlignItems, keyword); break;
                 case "flex-direction":
                 case "flex-wrap":
                 case "flex-flow":
@@ -643,16 +672,16 @@ ph-box { border: 1px solid; padding: 2px 6px }";
             }
         }
 
-        private static void SetJustify(ComputedStyle style, string keyword)
+        private static void SetJustify(ref JustifyKind justify, string keyword)
         {
             switch (keyword)
             {
-                case "center": style.Justify = JustifyKind.Center; break;
-                case "end": case "flex-end": case "right": style.Justify = JustifyKind.End; break;
-                case "space-between": style.Justify = JustifyKind.SpaceBetween; break;
-                case "space-around": style.Justify = JustifyKind.SpaceAround; break;
-                case "space-evenly": style.Justify = JustifyKind.SpaceEvenly; break;
-                default: style.Justify = JustifyKind.Start; break;
+                case "center": justify = JustifyKind.Center; break;
+                case "end": case "flex-end": case "right": justify = JustifyKind.End; break;
+                case "space-between": justify = JustifyKind.SpaceBetween; break;
+                case "space-around": justify = JustifyKind.SpaceAround; break;
+                case "space-evenly": justify = JustifyKind.SpaceEvenly; break;
+                default: justify = JustifyKind.Start; break;
             }
         }
 
@@ -711,6 +740,7 @@ ph-box { border: 1px solid; padding: 2px 6px }";
         {
             string[] name = property.Split('-');
             string part = name[name.Length - 1];
+            if (part == "radius") return; // "border-top-left-radius: 8px" is no border of 8 pixels
             if (name.Length == 2 && (part == "width" || part == "style" || part == "color"))
             {
                 SetSides(value, (side, sideValue) => SetBorder(style, "border-" + side + "-" + part, sideValue));

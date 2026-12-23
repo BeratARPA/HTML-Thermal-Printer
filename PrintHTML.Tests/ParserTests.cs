@@ -34,12 +34,12 @@ namespace PrintHTML.Tests
         [InlineData("<p>one<p>two", "p['one'] p['two']")]
         [InlineData("<p>one<div>two</div>", "p['one'] div['two']")]
         [InlineData("<ul><li>a<li>b<ul><li>c</ul><li>d</ul>", "ul[li['a'] li['b' ul[li['c']]] li['d']]")]
-        [InlineData("<table><tr><td>a<td>b<tr><td>c</table>", "table[tr[td['a'] td['b']] tr[td['c']]]")]
+        [InlineData("<table><tr><td>a<td>b<tr><td>c</table>", "table[tbody[tr[td['a'] td['b']] tr[td['c']]]]")]
         [InlineData("<table><thead><tr><th>h<tbody><tr><td>b</table>x", "table[thead[tr[th['h']]] tbody[tr[td['b']]]] 'x'")]
-        [InlineData("<table><tr><td><table><tr><td>in</table>out</table>", "table[tr[td[table[tr[td['in']]] 'out']]]")]
+        [InlineData("<table><tr><td><table><tr><td>in</table>out</table>", "table[tbody[tr[td[table[tbody[tr[td['in']]]] 'out']]]]")]
         [InlineData("<dl><dt>t<dd>d<dt>u</dl>", "dl[dt['t'] dd['d'] dt['u']]")]
         [InlineData("<b>one<i>two</b>three</i>", "b['one' i['two']] i['three']")]
-        [InlineData("<div><table><tr><td>x</div></td></tr></table>y</div>", "div[table[tr[td['x']]] 'y']")]
+        [InlineData("<div><table><tr><td>x</div></td></tr></table>y</div>", "div[table[tbody[tr[td['x']]]] 'y']")]
         [InlineData("<div>a</span></b>b</div>c", "div['a' 'b'] 'c'")]
         [InlineData("<DIV><Br/><BR>x</DIV>", "div[br br 'x']")]
         [InlineData("a</br>b", "'a' br 'b'")]
@@ -141,7 +141,27 @@ namespace PrintHTML.Tests
         public void Line_tags_become_elements(string markup, string expected) => Assert.Equal(expected, Tree(markup));
 
         [Theory]
-        [InlineData("<table><tr><td>x</table>", "table[tr[td['x']]]")]
+        [InlineData("<b>Table 5</b><R>100,00\nplain", "ph-row[ph-part[b['Table 5']] ph-part['100,00']] ph-line['plain']")]
+        [InlineData("<font size=5>TOTAL</font><R>55.00", "ph-row[ph-part[font['TOTAL']] ph-part['55.00']]")]
+        [InlineData("<b><L>TOTAL<R>100,00</b>\n<b>next</b>", "ph-row[ph-part[b['TOTAL']] ph-part[b['100,00']]] b['next']")]
+        [InlineData("<b><C>TITLE</b>", "ph-row[ph-part[b['TITLE']]]")]
+        [InlineData("<u><R>right</u>", "ph-row[ph-part[u['right']]]")]
+        public void Line_tags_and_formatting_can_be_mixed(string markup, string expected) => Assert.Equal(expected, Tree(markup));
+
+        [Theory]
+        [InlineData("a\n<!-- one\n<C>two\n--><L>b", "ph-line['a'] ph-line['b']")]
+        [InlineData("<L>a<!-- no <R> here -->b", "ph-line['ab']")]
+        [InlineData("<L>a<!-- x --><R>b", "ph-row[ph-part['a'] ph-part['b']]")]
+        [InlineData("<J>a<!-- | -->|b", "ph-table[ph-tr[ph-td['a'] ph-td['b']]]")]
+        [InlineData("<!-- first --> <!-- second\n--><C>b", "ph-line['b']")]
+        [InlineData("a <!-- 1 -->\nb <!-- 2 -->\n<!-- 3 -->\nc", "ph-line['a'] ph-line['b'] ph-line['c']")]
+        [InlineData("a<!-->b<!--->c", "ph-line['abc']")]
+        [InlineData("<CUT> <!-- here -->\n<L>b", "ph-cut ph-line['b']")]
+        [InlineData("a <!-- never closed\n<C>b", "'a '")]
+        public void Comments_are_never_printed(string markup, string expected) => Assert.Equal(expected, Tree(markup));
+
+        [Theory]
+        [InlineData("<table><tr><td>x</table>", "table[tbody[tr[td['x']]]]")]
         [InlineData("<center>x</center>", "center['x']")]
         [InlineData("<code>x</code>", "code['x']")]
         [InlineData("<li>x</li>", "li['x']")]
@@ -151,20 +171,20 @@ namespace PrintHTML.Tests
         [InlineData("<title>x</title>y", "'y'")]
         [InlineData("<th>x", "th['x']")]
         [InlineData("<picture><img src=a></picture>", "picture[img]")]
-        [InlineData("<pre>\n<L>x\n</pre>", "pre[l['x~']]")]
+        [InlineData("<pre>\n<L>x\n</pre>", "pre['x~']")]
         public void Html_elements_with_similar_names_are_no_line_tags(string markup, string expected) => Assert.Equal(expected, Tree(markup));
 
         [Fact]
         public void Line_tags_inside_elements_belong_to_them()
         {
             Assert.Equal("div[ph-line['a'] ph-row[ph-part['b'] ph-part['c']]]", Tree("<div>\n<L>a\n<L>b<R>c\n</div>"));
-            Assert.Equal("table[tr[td[ph-line['a']]]]", Tree("<table><tr><td>\n<L>a\n</td></tr></table>"));
+            Assert.Equal("table[tbody[tr[td[ph-line['a']]]]]", Tree("<table><tr><td>\n<L>a\n</td></tr></table>"));
         }
 
         [Fact]
         public void Codes_work_inside_html()
         {
-            Assert.Equal("table[tr[td[ph-qr['text'] 'x']]]", Tree("<table><tr><td><qr w:80>text</qr>x</td></tr></table>"));
+            Assert.Equal("table[tbody[tr[td[ph-qr['text'] 'x']]]]", Tree("<table><tr><td><qr w:80>text</qr>x</td></tr></table>"));
             HtmlNode code = Find("<td><barcode:EAN13 w:200 text:0>123456789012</barcode></td>", "ph-barcode");
             Assert.Equal("ean13", code["type"], ignoreCase: true);
             Assert.Equal("200", code["w"]);

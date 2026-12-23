@@ -42,15 +42,21 @@ namespace PrintHTML.Core.Markup
             "address article aside blockquote center details dir div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 " +
             "header hr main menu nav ol p pre section table ul ph-line ph-row ph-box ph-fill ph-ascii ph-table");
 
+        // Together with the ones above and the parts of a table: elements that are more than a piece of a line.
+        private static readonly HashSet<string> OtherBlocks = Set("body dd dt head html li noscript ph-part script select style template textarea title");
+
         private static readonly HashSet<string> HeadElements = Set("base link meta noscript script style template title");
         private static readonly HashSet<string> Cells = Set("td th caption");
         private static readonly HashSet<string> TableParts = Set("table caption colgroup thead tbody tfoot tr td th");
         private static readonly Regex LineBreak = new Regex(@"<br\s*/?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex Comment = new Regex("<!--(-?>|.*?-->)", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
         private readonly string _text;
+        private readonly int _lastCommentEnd;
         private int _lastBracket;
         private int _brokenTags;
         private readonly List<HtmlNode> _open;
+        private readonly List<string> _lateEnds = new List<string>(); // end tags in a receipt line for elements that were opened before it
         private readonly Shared _shared;
         private readonly int _depth; // of the root
         private int _pos;
@@ -70,6 +76,7 @@ namespace PrintHTML.Core.Markup
             _depth = depth;
             _text = text;
             _lastBracket = text.LastIndexOf('>');
+            _lastCommentEnd = text.LastIndexOf("-->", StringComparison.Ordinal);
             _open = new List<HtmlNode> { root };
             _shared = shared;
             _bold = bold;
@@ -125,7 +132,7 @@ namespace PrintHTML.Core.Markup
 
         private void ParseDocument()
         {
-            bool plainText = FindTag(0, _text.Length) < 0;
+            bool plainText = FindTag(_text, 0) < 0;
             while (_pos < _text.Length)
             {
                 if (++_shared.Steps > MaxSteps) throw new PrintException("The receipt is too long.");
@@ -141,6 +148,9 @@ namespace PrintHTML.Core.Markup
         /// <summary>Handles the line at the current position if it is a receipt line rather than HTML.</summary>
         private bool ReadLine(bool plainText)
         {
+            int part = _open.FindIndex(node => node.Name == "ph-part"); // from a <R> in the line above
+            if (part > 0) CloseTo(part);
+
             int end = LineEnd();
             int next = SkipBlanks(_pos, end);
             var tags = new List<LineTag>();
@@ -153,6 +163,7 @@ namespace PrintHTML.Core.Markup
                 next = SkipBlanks(_pos, end);
             }
 
+            string line = WithoutComments(_text.Substring(_pos, end - _pos));
             if (tags.Count == 0)
             {
                 bool nothingLeft = next == end;
@@ -162,11 +173,13 @@ namespace PrintHTML.Core.Markup
                     _pos = Math.Min(end + 1, _text.Length);
                     return true;
                 }
-                if (nothingLeft ? !plainText : _open.Count > 1 || !IsTextLine(next, end)) return command;
+                if (nothingLeft ? !plainText : !IsTextLine(line)) return command;
             }
 
-            AddReceiptLine(tags, _text.Substring(_pos, end - _pos));
+            AddReceiptLine(tags, line);
             _pos = Math.Min(end + 1, _text.Length);
+            foreach (string name in _lateEnds) CloseElement(name);
+            _lateEnds.Clear();
             return true;
         }
 
@@ -190,19 +203,38 @@ namespace PrintHTML.Core.Markup
             }
         }
 
-        /// <summary>True for lines without any HTML, and for text with aligned parts such as "Total&lt;R&gt;100".</summary>
-        private bool IsTextLine(int start, int end)
+        /// <summary>
+        /// True for lines without any HTML, and for text with aligned parts such as "&lt;b&gt;Total&lt;/b&gt;&lt;R&gt;100". When there is
+        /// more than formatting around the parts, the line belongs to the HTML.
+        /// </summary>
+        private bool IsTextLine(string line)
         {
-            int tag = FindTag(start, end);
-            return tag < 0 || (tag > start && FindPart(_text, start, end) != null);
+            int tag = FindTag(line, 0), close = -1;
+            if (tag < 0) return _open.Count == 1;
+            if (FindPart(line, 0) == null) return false;
+            for (; tag >= 0; tag = FindTag(line, tag + 1))
+            {
+                if (close < tag && (close = line.IndexOf('>', tag)) < 0) return false;
+                if (IsComment(line, tag) || IsBlock(ReadName(line, line[tag + 1] == '/' ? tag + 2 : tag + 1).ToLowerInvariant())) return false;
+            }
+            return true;
+        }
+
+        private static bool IsBlock(string name) => CloseParagraph.Contains(name) || TableParts.Contains(name) || OtherBlocks.Contains(name);
+
+        private static string ReadName(string text, int start)
+        {
+            int end = start;
+            while (end < text.Length && IsNameCharacter(text[end])) end++;
+            return text.Substring(start, end - start);
         }
 
         /// <summary>Finds the next bracket that could start a tag; "5 &lt; 10" and "&lt;3" are only text.</summary>
-        private int FindTag(int start, int end)
+        private static int FindTag(string text, int start)
         {
-            for (int i = _text.IndexOf('<', start, end - start); i >= 0 && i < end; i = _text.IndexOf('<', i + 1, end - i - 1))
+            for (int i = text.IndexOf('<', start); i >= 0; i = text.IndexOf('<', i + 1))
             {
-                char next = i + 1 < _text.Length ? _text[i + 1] : ' ';
+                char next = i + 1 < text.Length ? text[i + 1] : ' ';
                 if (IsLetter(next) || next == '/' || next == '!' || next == '?') return i;
             }
             return -1;
@@ -225,7 +257,7 @@ namespace PrintHTML.Core.Markup
 
             // Text inside <EB> ... <DB> is marked piece by piece; these two draw characters of their own.
             bold |= _bold && (special?.Name == "f" || special?.Name == "ascii");
-            string style = FormattableString.Invariant($"font-size:{(height + 1) * 100}%;-ph-stretch:{(width + 1.0) / (height + 1)};");
+            string style = SizeStyle(height, width, 0);
             if (bold) style += "font-weight:bold;";
             // Without <L>, <C> or <R> the line stands like the text around it.
             string place = align == null ? "" : "text-align:" + align;
@@ -233,7 +265,7 @@ namespace PrintHTML.Core.Markup
             switch (special?.Name)
             {
                 case null:
-                    AddTextLine(align, style, content);
+                    AddTextLine(align, height, style, content);
                     break;
 
                 case "f":
@@ -269,9 +301,13 @@ namespace PrintHTML.Core.Markup
             }
         }
 
-        private void AddTextLine(string? align, string style, string content)
+        /// <param name="lineHeight">What the size of the line is measured from: parts can have sizes of their own.</param>
+        private static string SizeStyle(int extraHeight, int extraWidth, int lineHeight)
+            => FormattableString.Invariant($"font-size:{(extraHeight + 1) * 100.0 / (lineHeight + 1)}%;-ph-stretch:{(extraWidth + 1.0) / (extraHeight + 1)};");
+
+        private void AddTextLine(string? align, int height, string style, string content)
         {
-            LineTag? part = FindPart(content, 0, content.Length);
+            LineTag? part = FindPart(content, 0);
             if (part == null)
             {
                 content = align == "-webkit-center" ? content.Trim() : content.TrimEnd();
@@ -281,22 +317,22 @@ namespace PrintHTML.Core.Markup
 
             // <L>Total<R>100,00: several parts share the line.
             HtmlNode row = Add("ph-row", style);
+            var formatting = new List<HtmlNode>();
             int pos = 0;
             align ??= "start";
+            string size = "";
             while (true)
             {
                 int end = part?.Start ?? content.Length;
-                string text = content.Substring(pos, end - pos).Trim();
-                if (text.Length > 0)
-                {
-                    HtmlNode cell = row.Append(new HtmlNode("ph-part"));
-                    cell["style"] = "text-align:" + align;
-                    ParseInto(cell, text);
-                }
+                HtmlNode cell = row.Append(new HtmlNode("ph-part"));
+                cell["style"] = size + "text-align:" + align;
+                formatting = ParseInto(cell, content.Substring(pos, end - pos).Trim(), formatting);
+                if (!HasContent(cell)) row.Children.Remove(cell);
                 if (part == null) break;
                 align = AlignmentName(part.Name[0]);
+                size = part.ExtraHeight + part.ExtraWidth > 0 ? SizeStyle(part.ExtraHeight, part.ExtraWidth, height) : "";
                 pos = part.End;
-                part = FindPart(content, pos, content.Length);
+                part = FindPart(content, pos);
             }
         }
 
@@ -320,11 +356,12 @@ namespace PrintHTML.Core.Markup
 
             HtmlNode row = table.Append(new HtmlNode("ph-tr"));
             row["style"] = style;
+            var formatting = new List<HtmlNode>();
             for (int i = 0; i < cells.Length; i++)
             {
                 HtmlNode cell = row.Append(new HtmlNode("ph-td"));
                 cell["style"] = "text-align:" + (i < alignment.Length ? AlignmentName(alignment[i]) : "start");
-                ParseInto(cell, cells[i].Trim());
+                formatting = ParseInto(cell, cells[i].Trim(), formatting);
             }
         }
 
@@ -371,16 +408,29 @@ namespace PrintHTML.Core.Markup
             code.Append(HtmlNode.CreateText(HtmlEntities.Decode(LineBreak.Replace(content.Trim(), "\n"))));
         }
 
-        private void ParseInto(HtmlNode parent, string content)
+        private void ParseInto(HtmlNode parent, string content) => ParseInto(parent, content, new List<HtmlNode>());
+
+        /// <param name="formatting">Elements such as &lt;b&gt; that were opened in the part before and are not closed yet.</param>
+        /// <returns>The formatting that goes on in the next part.</returns>
+        private List<HtmlNode> ParseInto(HtmlNode parent, string content, List<HtmlNode> formatting)
         {
             var parser = new HtmlParser(content, parent, _depth + _open.Count, _shared, _bold);
+            foreach (HtmlNode node in formatting) parser._open.Add(parser.Current.Append(node.CloneShallow()));
             while (parser._pos < content.Length)
             {
                 if (content[parser._pos] == '<') parser.ReadMarkup();
                 else parser.ReadText();
             }
             _bold = parser._bold;
+            _lateEnds.AddRange(parser._lateEnds);
+            return parser._open.FindAll(node => IsFormatting(node.Name));
         }
+
+        /// <summary>False for a part with nothing but formatting, like the first one in "&lt;b&gt;&lt;R&gt;100&lt;/b&gt;".</summary>
+        private static bool HasContent(HtmlNode node)
+            => node.IsText ? !node.IsBlankText : node.Children.Count > 0 ? node.Children.Exists(HasContent) : !IsFormatting(node.Name) && node.Name != "ph-part";
+
+        private static bool IsFormatting(string name) => Formatting.Contains(name) || name == "span";
 
         private HtmlNode Add(string name, string? style)
         {
@@ -391,13 +441,12 @@ namespace PrintHTML.Core.Markup
         }
 
         /// <summary>Finds the next &lt;L&gt;, &lt;C&gt; or &lt;R&gt;.</summary>
-        private static LineTag? FindPart(string text, int start, int end)
+        private static LineTag? FindPart(string text, int start)
         {
-            while (start < end && (start = text.IndexOf('<', start, end - start)) >= 0)
+            for (int i = text.IndexOf('<', start); i >= 0; i = text.IndexOf('<', i + 1))
             {
-                LineTag? tag = LineTag.Read(text, start, end);
+                LineTag? tag = LineTag.Read(text, i, text.Length);
                 if (tag != null && tag.Name.Length == 1 && "lcr".IndexOf(tag.Name[0]) >= 0) return tag;
-                start++;
             }
             return null;
         }
@@ -441,7 +490,11 @@ namespace PrintHTML.Core.Markup
         private void ReadMarkup()
         {
             char next = _pos + 1 < _text.Length ? _text[_pos + 1] : '\0';
-            if (string.CompareOrdinal(_text, _pos, "<!--", 0, 4) == 0) SkipPast("-->", _pos + 4);
+            if (IsComment(_text, _pos))
+            {
+                int end = CommentEnd(_pos);
+                _pos = end < 0 ? _text.Length : end;
+            }
             else if ((next == '!' || next == '?') && _pos < _lastBracket) SkipPast(">", _pos);
             else if (next == '/' && _pos < _lastBracket) ReadEndTag();
             else if (!IsLetter(next) || _pos > _lastBracket || !ReadStartTag())
@@ -472,11 +525,19 @@ namespace PrintHTML.Core.Markup
                     ReadInlineCode(tag);
                     return true;
                 }
+                if (tag.Name != "picture")
+                {
+                    // In the middle of HTML there are no parts of a line. What follows <R> stands at the right all the same.
+                    if (tag.Name == "r") Open(new HtmlNode("ph-part") { ["style"] = "float:right;text-align:right" });
+                    else if (_preDepth == 0) AddText(" ");
+                    _pos = tag.End;
+                    return true;
+                }
             }
 
-            int pos = _pos + 1;
-            while (pos < _text.Length && IsNameCharacter(_text[pos])) pos++;
-            var node = new HtmlNode(_text.Substring(_pos + 1, pos - _pos - 1).ToLowerInvariant());
+            string name = ReadName(_text, _pos + 1);
+            var node = new HtmlNode(name.ToLowerInvariant());
+            int pos = _pos + 1 + name.Length;
             if (!ReadAttributes(node, ref pos, out bool selfClosing)) return false;
 
             _pos = pos;
@@ -487,15 +548,22 @@ namespace PrintHTML.Core.Markup
                 return true;
             }
 
-            Current.Append(node);
-            if (selfClosing || VoidElements.Contains(node.Name) || _depth + _open.Count >= MaxDepth) return true;
-
-            _open.Add(node);
-            if (node.Name == "pre")
+            if (node.Name == "tr" && Current.Name == "table") Open(new HtmlNode("tbody")); // as in browsers, style sheets rely on it
+            if (selfClosing || VoidElements.Contains(node.Name)) Current.Append(node);
+            else if (Open(node) && node.Name == "pre")
             {
                 _preDepth++;
                 if (_pos < _text.Length && _text[_pos] == '\n') _pos++; // a line break right behind <pre> does not count
             }
+            return true;
+        }
+
+        /// <summary>Appends an element that gets the content that follows. Returns false when it is nested too deeply to have any.</summary>
+        private bool Open(HtmlNode node)
+        {
+            Current.Append(node);
+            if (_depth + _open.Count >= MaxDepth) return false;
+            _open.Add(node);
             return true;
         }
 
@@ -593,10 +661,8 @@ namespace PrintHTML.Core.Markup
 
         private void ReadEndTag()
         {
-            int start = _pos + 2, end = start;
-            while (end < _text.Length && IsNameCharacter(_text[end])) end++;
-            string name = _text.Substring(start, end - start).ToLowerInvariant();
-            SkipPast(">", end);
+            string name = ReadName(_text, _pos + 2).ToLowerInvariant();
+            SkipPast(">", _pos + 2 + name.Length);
 
             if (name == "br") Current.Append(new HtmlNode("br"));
             else CloseElement(name);
@@ -613,7 +679,11 @@ namespace PrintHTML.Core.Markup
                 if (tablePart ? open == "table" : Cells.Contains(open)) return;
                 index--;
             }
-            if (index <= 0) return;
+            if (index <= 0)
+            {
+                if (_depth > 0) _lateEnds.Add(name);
+                return;
+            }
 
             // <b>one<i>two</b>three</i>: "three" is still italic.
             var reopen = new List<HtmlNode>();
@@ -681,17 +751,45 @@ namespace PrintHTML.Core.Markup
 
         private int LineEnd()
         {
-            if (_lineEnd < _pos)
-            {
-                _lineEnd = _text.IndexOf('\n', _pos);
-                if (_lineEnd < 0) _lineEnd = _text.Length;
-            }
+            if (_lineEnd < _pos) _lineEnd = FindLineEnd(_pos);
             return _lineEnd;
         }
 
+        /// <summary>Finds the next line break outside of comments.</summary>
+        private int FindLineEnd(int start)
+        {
+            int end = _text.IndexOf('\n', start);
+            while (end >= 0 && start < end)
+            {
+                int comment = _text.IndexOf("<!--", start, end - start, StringComparison.Ordinal);
+                if (comment < 0 || (start = CommentEnd(comment)) < 0) return end;
+                if (start > end) end = _text.IndexOf('\n', start);
+            }
+            return end < 0 ? _text.Length : end;
+        }
+
+        private static bool IsComment(string text, int pos) => string.CompareOrdinal(text, pos, "<!--", 0, 4) == 0;
+
+        /// <summary>Returns the position behind the comment that starts at the given one, or -1 when it is never closed.</summary>
+        private int CommentEnd(int start) => start > _lastCommentEnd ? -1 : _text.IndexOf("-->", start + 2, StringComparison.Ordinal) + 3;
+
+        /// <summary>Takes the closed comments out of a line, so that nothing in them is taken for a column or a part of it.</summary>
+        private static string WithoutComments(string line)
+        {
+            int end = line.LastIndexOf("-->", StringComparison.Ordinal) + 3; // behind it no comment is closed, do not search there
+            return end < 3 ? line : Comment.Replace(line.Substring(0, end), "") + line.Substring(end);
+        }
+
+        /// <summary>Skips blanks and comments.</summary>
         private int SkipBlanks(int pos, int end)
         {
-            while (pos < end && IsBlank(_text[pos])) pos++;
+            while (pos < end)
+            {
+                int comment = IsComment(_text, pos) ? CommentEnd(pos) : -1;
+                if (comment >= 0) pos = comment;
+                else if (IsBlank(_text[pos])) pos++;
+                else break;
+            }
             return pos;
         }
 

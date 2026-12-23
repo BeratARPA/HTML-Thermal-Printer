@@ -17,6 +17,8 @@ namespace PrintHTML.Tests
     {
         public const double PaperWidth = 272;
 
+        private const double PageHeight = 500000;
+
         private readonly List<Piece> _pieces = new List<Piece>();
 
         private Layout() { }
@@ -54,6 +56,9 @@ namespace PrintHTML.Tests
 
         /// <summary>Borders, lines, backgrounds and pictures.</summary>
         public List<Rect> Shapes { get; } = new List<Rect>();
+
+        /// <summary>Only the pictures.</summary>
+        public List<Rect> Pictures { get; } = new List<Rect>();
 
         /// <summary>The printed lines from top to bottom. Two blanks stand for a gap between columns.</summary>
         public List<string> Lines { get; } = new List<string>();
@@ -103,7 +108,7 @@ namespace PrintHTML.Tests
             var end = new BlockUIContainer(new System.Windows.Controls.Border()) { Margin = new Thickness(0) };
             document.Blocks.Add(end);
             DocumentPaginator paginator = ((IDocumentPaginatorSource)document).DocumentPaginator;
-            paginator.PageSize = new Size(width, 500000);
+            paginator.PageSize = new Size(width, PageHeight);
             Visual page = paginator.GetPage(0).Visual;
 
             var layout = new Layout { Height = ((Visual)end.Child).TransformToAncestor(page).Transform(new Point(0, 0)).Y };
@@ -137,11 +142,14 @@ namespace PrintHTML.Tests
                 case GlyphRunDrawing text when text.GlyphRun != null:
                     AddText(text, matrix);
                     break;
+                case GeometryDrawing area when area.Bounds.Height >= PageHeight || (area.Brush == null && area.Pen?.Thickness == 0):
+                    break; // the paper itself, and borders without a width
                 default:
                     Rect bounds = drawing.Bounds;
                     if (bounds.IsEmpty) break;
                     bounds.Transform(matrix);
                     Shapes.Add(bounds);
+                    if (drawing is ImageDrawing) Pictures.Add(bounds);
                     break;
             }
         }
@@ -150,6 +158,7 @@ namespace PrintHTML.Tests
         {
             GlyphRun run = drawing.GlyphRun;
             string text = new string((run.Characters ?? Array.Empty<char>()).ToArray());
+            if (text == "\u200E" || text == "\u200F") return; // only tells the direction of its neighbors
             var edges = new double[text.Length + 1];
             double x = run.BaselineOrigin.X;
             for (int i = 0; i <= text.Length; i++)

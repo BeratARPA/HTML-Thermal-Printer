@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using Xunit;
 
 namespace PrintHTML.Tests
@@ -89,6 +87,20 @@ namespace PrintHTML.Tests
             Near(size, layout["WWWW"].Piece.FontSize, 0.1);
             Near(2 * normal, layout["BBBB"].Right, 0.5);
             Near(2 * size, layout["BBBB"].Piece.FontSize, 0.1);
+        }
+
+        [Fact]
+        public void A_part_can_have_a_size_of_its_own()
+        {
+            Layout layout = Layout.Of("<L>TOTAL<R11>125,00\n<b><C11>big</b>\n<L11>table<R>7");
+            double size = layout["TOTAL"].Piece.FontSize;
+            Near(2 * size, layout["125,00"].Piece.FontSize, 0.1);
+            Near(Paper, layout["125,00"].Right);
+            Near(layout["TOTAL"].Baseline, layout["125,00"].Baseline, 0.5);
+
+            Near(2 * size, layout["big"].Piece.FontSize, 0.1);
+            Near(Paper / 2, layout["big"].Center);
+            Near(2 * size, layout["7"].Piece.FontSize, 0.1); // the size of the line
         }
 
         [Fact]
@@ -235,6 +247,41 @@ namespace PrintHTML.Tests
             Assert.True(layout["250,00"].Left - layout["1"].Right > 5);
         }
 
+        [Theory]
+        [InlineData("100%")]
+        [InlineData("99")]
+        [InlineData("10")]
+        [InlineData("2")]
+        public void A_cell_does_not_span_more_columns_than_there_are(string span)
+        {
+            Layout layout = Layout.Of("<table cellspacing=0 cellpadding=0><tr><td colspan='" + span + "' align=center>title</td></tr><tr><td>name</td><td align=right>12,50</td></tr></table>");
+            Near(Paper / 2, layout["title"].Center);
+            Near(0, layout["name"].Left);
+            Near(Paper, layout["12,50"].Right);
+        }
+
+        [Theory]
+        [InlineData("<table width=0><tr><td>Product</td><td align=right>12,50</td></tr></table>")]
+        [InlineData("<table width='100%'><tr><td width=400>Product</td><td width=200 align=right>12,50</td></tr></table>")]
+        [InlineData("<table><tr><td nowrap>Product with a very long name that does not fit</td><td align=right>12,50</td></tr></table>")]
+        [InlineData("<style>td{padding:8px 30px}</style><table><tr><td>Product</td><td>Quantity</td><td>12,50</td></tr></table>")]
+        [InlineData("<table cellpadding=25><tr><td>Product</td><td>Quantity</td><td>12,50</td></tr></table>")]
+        public void Words_stay_whole_in_tables_made_for_the_screen(string markup)
+        {
+            Layout layout = Layout.All(markup, width: 181, characters: 32).Single();
+            Assert.True(layout["Product"].Right < layout["12,50"].Left);
+            Near(181, layout["12,50"].Right, 40);
+            foreach (string word in new[] { "Quantity", "name" }.Where(markup.Contains)) Assert.True(layout[word].Right < layout["12,50"].Left);
+        }
+
+        [Fact]
+        public void Widths_in_pixels_are_kept_in_proportion_when_the_paper_is_too_narrow()
+        {
+            Layout layout = Layout.Of("<table cellspacing=0 cellpadding=0><tr><td width=400>name</td><td width=100>2</td><td width=300>12,50</td></tr></table>");
+            Near(layout["2"].Left / 4, layout["12,50"].Left - layout["2"].Left, 12);
+            Assert.InRange(layout["2"].Left, Paper * 0.4, Paper * 0.55);
+        }
+
         [Fact]
         public void Borders_are_drawn_once_between_cells()
         {
@@ -357,15 +404,7 @@ namespace PrintHTML.Tests
         [InlineData("<img src=# style=\"max-width:100px;height:100px\">", 100, 40)]
         public void Pictures_keep_their_proportions(string markup, double width, double height)
         {
-            string logo = Sta.Run(() =>
-            {
-                var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(BitmapSource.Create(400, 160, 96, 96, PixelFormats.Gray8, null, new byte[400 * 160], 400)) } };
-                var file = new MemoryStream();
-                encoder.Save(file);
-                return "data:image/png;base64," + Convert.ToBase64String(file.ToArray());
-            });
-
-            Rect picture = Assert.Single(Layout.Of(markup.Replace("#", logo)).Shapes.Skip(1)); // The first one is the paper.
+            Rect picture = Assert.Single(Layout.Of(markup.Replace("#", TestPicture.Address())).Pictures);
             Near(width, picture.Width, 0.5);
             Near(height, picture.Height, 0.5);
         }
@@ -385,6 +424,16 @@ namespace PrintHTML.Tests
         }
 
         [Fact]
+        public void The_first_line_can_hang_out_to_the_left()
+        {
+            Layout layout = Layout.Of("<div style='margin-left:30px;text-indent:-30px'>2 x A dish with a very long name that needs more than one line</div>");
+            Near(0, layout["2 x"].Left);
+            Near(30, layout[layout.Lines[1]].Left);
+            Near(12, Layout.Of("<div style='padding-left:20px;text-indent:-8px'>x</div>")["x"].Left);
+            Near(0, Layout.Of("<div style='text-indent:-99999999px'>x</div>")["x"].Left); // never off the paper
+        }
+
+        [Fact]
         public void Lists_have_markers_and_hanging_lines()
         {
             Layout layout = Layout.Of("<ol start=9><li>one</li><li>two is so long that it has to continue on the next line</li></ol><ul><li>dot</li></ul>");
@@ -399,7 +448,15 @@ namespace PrintHTML.Tests
         [InlineData("<ol type=I><li>1</li><li>2</li><li>3</li><li>4</li><li>5</li><li>6</li><li>7</li><li>8</li></ol>", "VIII.")]
         [InlineData("<ul style=\"padding:0;list-style-type:decimal\"><li>x</li></ul>", "1.")]
         [InlineData("<ol start=99><li>x</li><li>y</li></ol>", "100.")]
+        [InlineData("<ol><li>x</li><li value=100>y</li></ol>", "100.")]
         public void Markers_are_never_cut_off(string markup, string marker) => Assert.True(Layout.Of(markup)[marker].Left >= 0);
+
+        [Theory]
+        [InlineData("<ol><li>one</li><li>two</li><ul><li>nested</li></ul><li>next</li></ol>", "3. next")]
+        [InlineData("<ol><li>one</li><br><li>two</li><p>text</p><li>next</li></ol>", "3. next")]
+        [InlineData("<ol><li>one</li><li value=7>seven</li><li>next</li></ol>", "8. next")]
+        [InlineData("<ol start=3><li>one</li><li>next</li></ol>", "4. next")]
+        public void The_numbers_of_a_list_go_on(string markup, string expected) => Assert.Contains(expected, Layout.Of(markup).Lines);
 
         [Fact]
         public void Preformatted_text_keeps_lines_and_tabs()
@@ -426,6 +483,12 @@ namespace PrintHTML.Tests
             Assert.True(layout["slanted"].Piece.Italic);
             Assert.Equal(Colors.White, layout["marked"].Piece.Color);
         }
+
+        [Theory]
+        [InlineData("<div style='background:rgba(0,0,0,.3)'>Total</div>")]
+        [InlineData("<table><tr><td style='background:rgba(0,0,0,.3)'>Total</td></tr></table>")]
+        [InlineData("<p>a <b style='background:rgba(0,0,0,.3)'>Total</b> b</p>")]
+        public void A_background_is_painted_only_once(string markup) => Assert.Single(Layout.Of(markup).Shapes);
 
         [Fact]
         public void Elements_that_do_not_belong_on_paper_are_not_printed()
@@ -501,6 +564,30 @@ namespace PrintHTML.Tests
                 Assert.False(only.HasContent);
                 Assert.Single(only.Before);
             });
+        }
+
+        // ---------------------------------------------------------------- other scripts
+
+        [Fact]
+        public void Large_words_of_another_direction_keep_their_order()
+        {
+            Layout layout = Layout.Of("<C10>\u05D0\u05D7\u05EA \u05E9\u05EA\u05D9\u05D9\u05DD \u05E9\u05DC\u05D5\u05E9"); // one two three in Hebrew
+            Assert.True(layout["\u05D0\u05D7\u05EA"].Left > layout["\u05E9\u05EA\u05D9\u05D9\u05DD"].Left);
+            Assert.True(layout["\u05E9\u05EA\u05D9\u05D9\u05DD"].Left > layout["\u05E9\u05DC\u05D5\u05E9"].Left);
+
+            layout = Layout.Of("<div dir=rtl>\n<C10>one two three\n</div>");
+            Assert.True(layout["one"].Left < layout["two"].Left);
+            Assert.True(layout["two"].Left < layout["three"].Left);
+        }
+
+        [Fact]
+        public void Chinese_text_wraps_between_any_two_characters()
+        {
+            string name = string.Concat(Enumerable.Repeat("\u5BAB\u4FDD\u9E21\u4E01", 16));
+            Layout layout = Layout.Of("<div style='display:flex;justify-content:space-between'><div>" + name + "</div><div>125,00</div></div>");
+            Near(Paper, layout["125,00"].Right);
+            Assert.True(layout.Lines.Count > 1);
+            Assert.Equal(name, string.Concat(layout.Lines).Replace("125,00", "").Replace(" ", ""));
         }
 
         // ---------------------------------------------------------------- right-to-left text

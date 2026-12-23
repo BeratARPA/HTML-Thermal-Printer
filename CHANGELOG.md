@@ -8,7 +8,7 @@ The way from the text to the printer was written anew. Receipts and code made fo
 
 - **Templates.** `{{customer.name}}`, `{{total:N2}}`, `{{#each items}}`, `{{#if paid}}`. The data is JSON, a dictionary, any object, or a value of Newtonsoft.Json or System.Text.Json.
 - **Printing without a driver.** Receipts can be sent as ESC/POS commands, over the network (`tcp://192.168.1.50:9100`) or through a Windows printer.
-- **New tags:** `<CUT>`, `<BEEP>`, `<FEED>`, `<RAW>`, `<C11>` for large text, `<L>left<R>right` on one line, `<J:L,R,R>` for the alignment of columns, and all tags also inside HTML elements.
+- **New tags:** `<CUT>`, `<BEEP>`, `<FEED>`, `<RAW>`, `<C11>` for large text, `<L>left<R>right` on one line, each part with its own size (`<R11>`) if you like, `<J:L,R,R>` for the alignment of columns, and all tags also inside HTML elements.
 - **Much more HTML and CSS:** a real cascade with selectors and variables, flex and grid, borders, `colspan` and `rowspan`, lists, right-to-left text.
 - **Sharp codes:** QR codes and barcodes are drawn on whole printer dots, so that scanners read them on 58 and 80 mm paper.
 - `PrintOptions` for paper width, copies, cut, cash drawer, resolution, language, font and more.
@@ -47,4 +47,4 @@ The way from the text to the printer was written anew. Receipts and code made fo
 - Errors arrive as `PrintException`, with the original error inside.
 - The package needs .NET Framework 4.7.1 or .NET 6 (or later) for Windows. The `netstandard2.0` build, which only worked on Windows anyway, is gone.
 - Gone, because they were internals: the namespaces `PrintHTML.Core.Formatters` and `PrintHTML.Core.HtmlConverter`, `ImageHelper` and `PrinterTools`.
-- What looks different: the digits stand below barcodes (`text:0` hides them), `<J>` columns are as wide as their content, `<BX>` draws a real border, codes are black instead of grey, and the text uses the full width of the paper. Codes and pictures always stand at the left unless `<C>` or `<R>` is in front of them; version 1 centered them after an HTML element such as `<div>`.
+- What looks different: the digits stand below barcodes (`text:0` hides them), `<J>` columns are as wide as their content, `<BX>` draws a real border, codes are black instead of grey, and the text uses the full width of the paper. Codes and pictures stand at the left like text unless `<C>`, `<R>` or `text-align` says otherwise; version 1 centered them after an HTML element such as `<div>`.

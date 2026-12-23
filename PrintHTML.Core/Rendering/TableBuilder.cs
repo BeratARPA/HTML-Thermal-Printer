@@ -28,7 +28,7 @@ namespace PrintHTML.Core.Rendering
         /// <param name="justify">Equal gaps between the columns (&lt;J&gt;) instead of columns that share the free space.</param>
         public void Fill(Table table, TableGrid grid, ComputedStyle style, Flow flow, bool justify)
         {
-            ColumnSize[] columns = _measurer.GetColumns(grid);
+            ColumnSize[] columns = _measurer.GetColumns(grid, flow.Width);
             double[] widths = justify ? ColumnLayout.Justify(columns, flow.Width) : ColumnLayout.Fill(columns, flow.Width);
             table.FontSize = style.FontSize;
             foreach (double column in widths) table.Columns.Add(new TableColumn { Width = new GridLength(column) });
@@ -86,6 +86,7 @@ namespace PrintHTML.Core.Rendering
             double width = widths.Skip(cell.Column).Take(cell.ColumnSpan).Sum() - padding.Left - padding.Right - left.Width - right.Width;
             row.Cells.Add(result);
             _builder.FillCell(cell.Node, result.Blocks, Math.Max(1, width), flow, Flow.TableStack, grid.IsMirrored);
+            LetterRoom.Add(result.Blocks, padding.Top + top.Width, padding.Bottom + bottom.Width);
         }
 
         /// <summary>A row that holds only the lines between two rows. Neighbours with the same line share it, so that the dashes stay regular.</summary>

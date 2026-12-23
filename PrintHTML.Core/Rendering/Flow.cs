@@ -75,6 +75,12 @@ namespace PrintHTML.Core.Rendering
         /// <summary>Floating elements that belong to the current line.</summary>
         public List<HtmlNode> Floats { get; } = new List<HtmlNode>();
 
+        /// <summary>The height that is left beside the floats for more lines.</summary>
+        public double FloatRoom { get; set; }
+
+        /// <summary>True when the last thing was a row of boxes. It ends its line, so a line break behind it has nothing to do.</summary>
+        public bool EndsWithBoxes { get; set; }
+
         /// <summary>The element with indents, borders, padding and background around this flow, if it needs one.</summary>
         public Section? Box { get; private set; }
 
@@ -91,6 +97,7 @@ namespace PrintHTML.Core.Rendering
 
         public void Add(Block block)
         {
+            EndsWithBoxes = false;
             if (Box != null && _blocks == null)
             {
                 Parent!.Add(Box);

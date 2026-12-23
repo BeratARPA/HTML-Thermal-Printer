@@ -73,7 +73,7 @@ Satır başındaki etiket, satırın nasıl basılacağını söyler. Geri kalan
 | Etiket | Ne yapar |
 |---|---|
 | `<L>` `<C>` `<R>` | Sola, ortaya, sağa. `<L>Toplam<R>12,50` ikisini aynı satıra koyar. |
-| `<C11>` `<L10>` `<R01>` | Büyük yazı. İlk rakam yüksekliği, ikincisi genişliği artırır. |
+| `<C11>` `<L10>` `<R01>` | Büyük yazı. İlk rakam yüksekliği, ikincisi genişliği artırır. `<L>Toplam<R11>12,50` satırında yalnızca tutar büyük basılır. |
 | `<T>` | Kalın satır. `<EB>` kalın yazıyı açar, `<DB>` kapatır; birden çok satırda da geçerlidir. |
 | `<F>=` | Satırı bir desenle doldurur. |
 | `<J:L,R,R>a \| b \| c` | Sütunlar. Alt alta gelen satırlar aynı genişlikleri paylaşır, harfler sütunları hizalar. |

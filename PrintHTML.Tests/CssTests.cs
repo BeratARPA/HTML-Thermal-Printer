@@ -263,6 +263,31 @@ namespace PrintHTML.Tests
             if (width > 0) Assert.Equal(kind, side.Kind.ToString());
         }
 
+        [Theory]
+        [InlineData("border-radius:8px")]
+        [InlineData("border-top-left-radius:8px")]
+        public void A_radius_is_no_border(string css)
+        {
+            ComputedStyle style = Inline(css);
+            Assert.DoesNotContain(new[] { style.BorderLeft, style.BorderTop, style.BorderRight, style.BorderBottom }, side => side.IsVisible);
+        }
+
+        [Fact]
+        public void Text_in_a_line_has_no_size_of_its_own()
+        {
+            const string Size = "width:50px;min-width:50px;max-width:50px;height:50px";
+            Assert.True(Style("<span id=x style='" + Size + "'>t</span>").Width.IsAuto);
+            Assert.Equal(0, Style("<span id=x style='" + Size + "'>t</span>").MinWidth.Resolve(Paper));
+            Assert.Equal(50, Style("<span id=x style='display:inline-block;" + Size + "'>t</span>").Width.Resolve(Paper));
+            Assert.Equal(50, Style("<img id=x style='" + Size + "'>").Width.Resolve(Paper));
+        }
+
+        [Theory]
+        [InlineData("position:absolute;right:0", "Right")]
+        [InlineData("position:absolute;left:0;right:0", "None")]
+        [InlineData("position:relative;right:5px", "None")]
+        public void Only_elements_that_stand_at_the_right_edge_float(string css, string expected) => Assert.Equal(expected, Inline(css).Float.ToString());
+
         [Fact]
         public void Html_attributes_work_and_are_weaker_than_css()
         {
@@ -320,6 +345,38 @@ namespace PrintHTML.Tests
             Equal(new[] { 80.0, 20 }, ColumnLayout.Fill(new[] { Column(30, 200), Column(20, 20) }, 100));
             // Not even the longest words fit: the price stays whole.
             Equal(new[] { 80.0, 20 }, ColumnLayout.Fill(new[] { Column(300, 300), Column(20, 20) }, 100));
+            // The widest columns give way first, however many there are.
+            Equal(new[] { 35.0, 35, 20, 10 }, ColumnLayout.Fill(new[] { Column(10, 80), Column(10, 60), Column(20, 20), Column(10, 10) }, 100));
+        }
+
+        [Fact]
+        public void Empty_room_goes_before_any_text_has_to_wrap()
+        {
+            Equal(new[] { 60.0, 40 }, ColumnLayout.Fit(new[] { Column(5, 20, "100px"), Column(5, 20, "60px") }, 100)); // half of the empty room is left
+            Equal(new[] { 70.0, 30 }, ColumnLayout.Fit(new[] { Column(5, 10, "130px"), Column(30, 30) }, 100));
+        }
+
+        [Fact]
+        public void The_margins_of_an_item_are_added_to_its_width()
+        {
+            ColumnSize item = Column(15, 20, "48%");
+            item.Margins = 4;
+            Equal(new[] { 52.0, 48 }, ColumnLayout.Fit(new[] { item, Column(5, 20, "48%") }, 100));
+        }
+
+        [Fact]
+        public void Growing_columns_are_never_narrower_than_their_words()
+        {
+            double[] Grow(double[] shares, params ColumnSize[] columns)
+            {
+                double[] widths = ColumnLayout.Fit(columns, 100);
+                ColumnLayout.Grow(widths, columns, shares, 100);
+                return widths;
+            }
+            Equal(new[] { 80.0, 20 }, Grow(new[] { 1.0, 0 }, Column(5, 30), Column(20, 20)));
+            Equal(new[] { 25.0, 75 }, Grow(new[] { 1.0, 3 }, Column(5, 30, "0px"), Column(5, 30, "0px")));
+            Equal(new[] { 40.0, 60 }, Grow(new[] { 1.0, 9 }, Column(40, 40, "0px"), Column(5, 30, "0px")));
+            Equal(new[] { 10.0, 20 }, Grow(new[] { 0.0, 0 }, Column(5, 10), Column(5, 20)));
         }
 
         [Fact]

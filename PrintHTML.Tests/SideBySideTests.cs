@@ -1,0 +1,300 @@
+using System;
+using System.Linq;
+using System.Windows;
+using Xunit;
+
+namespace PrintHTML.Tests
+{
+    /// <summary>Flex and grid items, floats, and boxes and pictures in a line of text.</summary>
+    public class SideBySideTests
+    {
+        private const double Paper = Layout.PaperWidth;
+
+        private static readonly string Logo = TestPicture.Address(100, 80);
+
+        private static void Near(double expected, double actual, double tolerance = 1) => Assert.InRange(actual, expected - tolerance, expected + tolerance);
+
+        // ---------------------------------------------------------------- pictures and codes
+
+        [Theory]
+        [InlineData("<div style='display:flex;gap:8px'><img src=#><div>text</div></div>", 100)]
+        [InlineData("<div style='display:flex;gap:8px'><img src=# style='height:40px'><div>text</div></div>", 50)]
+        [InlineData("<div style='display:flex;gap:8px'><img src=# style='max-width:60px'><div>text</div></div>", 60)]
+        [InlineData("<div style='display:flex;gap:8px'><img src=# width=40><div>text</div></div>", 40)]
+        [InlineData("<div style='display:flex;gap:8px'><div><img src=# height=40></div><div>text</div></div>", 50)]
+        [InlineData("<div style='display:flex'><img src=# height=40 style='margin-right:8px'><div>text</div></div>", 50)]
+        [InlineData("<div style='display:grid;grid-template-columns:auto 1fr;gap:8px'><img src=# height=40><div>text</div></div>", 50)]
+        [InlineData("<div><img src=# style='float:left;height:40px;margin-right:4px'>text</div>", 50)]
+        [InlineData("<div><img src=# align=left hspace=4 height=40>text</div>", 50)]
+        public void A_logo_beside_text_keeps_its_size(string markup, double width)
+        {
+            Layout layout = Layout.Of(markup.Replace("#", Logo));
+            Rect logo = Assert.Single(layout.Pictures);
+            Near(0, logo.Left, 5);
+            Near(width, logo.Width, 0.5);
+            Near(width * 0.8, logo.Height, 0.5);
+            Near(logo.Right + 8, layout["text"].Left, 6);
+            Assert.True(layout["text"].Baseline < logo.Bottom);
+        }
+
+        [Theory]
+        [InlineData("<div style='display:flex;justify-content:center'><img src=# height=40></div>", (Paper - 50) / 2)]
+        [InlineData("<div style='display:flex;justify-content:space-between'><div>text</div><img src=# height=40></div>", Paper - 50)]
+        [InlineData("<div><img src=# align=right height=40>text</div>", Paper - 50)]
+        [InlineData("<div><img src=# style='float:right;height:40px;margin:0 0 5px 15px'>text</div>", Paper - 50)]
+        [InlineData("<img src=# style='display:block;margin:0 auto;height:40px'>", (Paper - 50) / 2)]
+        [InlineData("<img src=# style='display:block;margin-left:30px;height:40px'>", 30)]
+        [InlineData("a <img src=# style='margin:0 30px;height:40px'> b", 2 * Paper / 42 + 30)]
+        public void A_logo_stands_where_it_belongs(string markup, double left)
+        {
+            Rect logo = Assert.Single(Layout.Of(markup.Replace("#", Logo)).Pictures);
+            Near(left, logo.Left, 1.5);
+            Near(50, logo.Width, 0.5);
+        }
+
+        [Theory]
+        [InlineData("<div style='padding:10px;border:1px solid'><img src=# style='width:100%'></div>", Paper - 22)]
+        [InlineData("<div style='width:80px;padding:6px;border:1px solid'><img src=# style='max-width:100%'></div>", 66)]
+        [InlineData("<div style='display:flex;gap:10px'><div style='width:80px;padding:6px;border:1px solid'><img src=# style='width:100%'></div><div>text</div></div>", 66)]
+        [InlineData("<div style='float:left;width:80px;padding:6px;border:1px solid'><img src=# style='max-width:100%'></div><div>text</div>", 66)]
+        [InlineData("<span style='display:inline-block;width:80px;padding:6px;border:1px solid'><img src=# style='width:100%'></span>", 66)]
+        [InlineData("<table style='width:50%'><tr><td style='padding:8px;border:1px solid'><img src=# style='width:100%'></td></tr></table>", Paper / 2 - 18)]
+        public void A_picture_never_sticks_out_of_its_box(string markup, double width)
+        {
+            Rect picture = Assert.Single(Layout.Of(markup.Replace("#", Logo)).Pictures);
+            Near(width, picture.Width, 1.5);
+            Near(width * 0.8, picture.Height, 1.5);
+        }
+
+        [Theory]
+        [InlineData("<qr w:80>https://example.com/12345</qr>", 80)]
+        [InlineData("<barcode:CODE128 w:120 h:40>1234567</barcode>", 120)]
+        public void A_code_beside_text_is_as_wide_as_asked(string code, double width)
+        {
+            Layout layout = Layout.Of("<div style='display:flex;gap:8px'>" + code + "<div>Scan<br>me</div></div>");
+            Near(width + 8, layout["Scan"].Left, 1.5);
+            Near(layout["Scan"].Left, layout["me"].Left);
+
+            layout = Layout.Of("<div style='display:flex;justify-content:space-between'><div>Scan to pay</div>" + code + "</div>");
+            Assert.Contains("Scan to pay", layout.Lines.First());
+        }
+
+        // ---------------------------------------------------------------- flex and grid
+
+        [Theory]
+        [InlineData("<L>#<R>125,00 TL")]
+        [InlineData("#<R>125,00 TL")]
+        [InlineData("<J:L,R>#|125,00 TL")]
+        [InlineData("<table cellspacing=0 cellpadding=0><tr><td>#</td><td align=right>125,00 TL</td></tr></table>")]
+        [InlineData("<div style='display:flex;justify-content:space-between'><span>#</span><span>125,00 TL</span></div>")]
+        [InlineData("<div style='display:flex'><span style='flex:1'>#</span><span>125,00 TL</span></div>")]
+        [InlineData("<div>#<span style='float:right'>125,00 TL</span></div>")]
+        public void A_long_name_wraps_and_its_price_stays_whole(string markup)
+        {
+            Layout layout = Layout.Of(markup.Replace("#", "A big pizza with mushrooms, sausage and extra cheese"));
+            Assert.Equal(2, layout.Lines.Count);
+            Assert.EndsWith("125,00 TL", layout.Lines[0]);
+            Near(Paper, layout["125,00 TL"].Right);
+            string name = layout.Lines[0].Substring(0, layout.Lines[0].IndexOf("125", StringComparison.Ordinal)).TrimEnd();
+            Assert.InRange(layout["125,00 TL"].Left - layout[name].Right, 5, 60);
+        }
+
+        [Theory]
+        [InlineData("<div style='width:85px;display:flex;justify-content:space-between'><div>Fanta 33</div><div>12,50</div></div>")]
+        [InlineData("<div style='width:85px;display:flex'><div style='flex:1'>Fanta 33</div><div>12,50</div></div>")]
+        [InlineData("<div style='width:85px;display:grid;grid-template-columns:1fr auto'><div>Fanta 33</div><div>12,50</div></div>")]
+        public void Texts_that_fill_the_line_do_not_become_one_word(string markup)
+        {
+            Layout layout = Layout.Of(markup);
+            Assert.Equal(new[] { "Fanta  12,50", "33" }, layout.Lines);
+        }
+
+        [Fact]
+        public void Texts_that_were_put_together_stay_together()
+        {
+            Layout layout = Layout.Of("<div style='display:flex'><div>No.</div><div>15</div></div>");
+            Near(layout["No."].Right, layout["15"].Left, 0.5);
+
+            // A colon is enough between two texts that just fill the line.
+            Assert.Single(Layout.Of("<div style='width:137px;display:flex;justify-content:space-between'><div><b>Date: </b></div><div>12.05.2026 14:05</div></div>").Lines);
+            Assert.Single(Layout.Of("<div style='width:137px;display:grid;grid-template-columns:auto 1fr'><div>Date:</div><div>12.05.2026 14:05</div></div>").Lines);
+
+            // Two halves of a black bar.
+            layout = Layout.Of("<div style='width:85px;display:flex;color:#fff'><div style='background:#000'>Fanta 33</div><div style='background:#000'>12,50</div></div>");
+            Assert.Equal(2, layout.Shapes.Count);
+            Near(layout.Shapes[0].Right, layout.Shapes[1].Left, 0.1);
+        }
+
+        [Fact]
+        public void Percentages_refer_to_the_whole_line()
+        {
+            Layout layout = Layout.Of("<div style='display:flex'><div style='width:48%;margin-right:4%'>name</div><div style='width:48%;text-align:right'>12,50</div></div>");
+            Near(Paper, layout["12,50"].Right);
+
+            layout = Layout.Of("<div style='display:flex'><div style='max-width:40%'>A name that has to wrap</div><div>12,50</div></div>");
+            Assert.InRange(layout["12,50"].Left, Paper * 0.3, Paper * 0.4 + 1);
+            Assert.True(layout.Lines.Count > 1);
+
+            Rect logo = Assert.Single(Layout.Of("<div style='display:flex;justify-content:center'><img src=# style='max-width:20%'></div>".Replace("#", Logo)).Pictures);
+            Near(Paper * 0.2, logo.Width);
+            Near(Paper / 2, (logo.Left + logo.Right) / 2);
+        }
+
+        [Fact]
+        public void A_growing_column_is_never_narrower_than_its_words()
+        {
+            Layout layout = Layout.Of("<div style='display:flex'><div style='flex:1'>Quantity</div><div style='flex:9'>A name that is really very long</div></div>");
+            Assert.StartsWith("Quantity", layout.Lines[0]);
+            Assert.True(layout["Quantity"].Right <= layout["A name"].Left);
+        }
+
+        [Fact]
+        public void Items_below_each_other_can_be_centered_and_have_gaps()
+        {
+            Layout layout = Layout.Of("<div style='display:flex;flex-direction:column;align-items:center;gap:10px'><b>first</b><div>second</div></div>");
+            Assert.Equal(new[] { "first", "second" }, layout.Lines);
+            Near(Paper / 2, layout["first"].Center);
+            Near(Paper / 2, layout["second"].Center);
+            Near(Layout.Of("a<br>b").Height + 10, layout.Height, 0.5);
+
+            Near(Paper, Layout.Of("<div style='display:flex;flex-direction:column;align-items:flex-end'><b>x</b></div>")["x"].Right);
+        }
+
+        [Fact]
+        public void The_gap_also_separates_lines_of_items()
+        {
+            string Items(string gap) => "<div style='display:flex;flex-wrap:wrap;gap:" + gap + "'><i style='width:200px'>1</i><i style='width:200px'>2</i></div>";
+            Near(Layout.Of(Items("0")).Height + 12, Layout.Of(Items("12px")).Height, 0.5);
+        }
+
+        [Fact]
+        public void A_receipt_is_not_lost_when_there_is_too_little_room()
+        {
+            Layout layout = Layout.Of("<div style='display:flex'><div style='width:3.1px'></div><div><qr w:400>x</qr></div></div>after");
+            Assert.Equal("after", layout.Lines.Last());
+        }
+
+        // ---------------------------------------------------------------- floats
+
+        [Fact]
+        public void An_address_stands_beside_the_logo()
+        {
+            Layout layout = Layout.Of("<img src=# style='float:left;height:60px;margin-right:8px'><b>Company Ltd.</b><br>Street 5<br>12345 City<div style='clear:both'></div>below".Replace("#", Logo));
+            Rect logo = Assert.Single(layout.Pictures);
+            foreach (string line in new[] { "Company", "Street", "12345" }) Near(layout["Company"].Left, layout[line].Left, 0.5);
+            Assert.True(layout["Company"].Left > logo.Right);
+            Assert.True(layout["12345"].Baseline < logo.Bottom);
+            Near(0, layout["below"].Left);
+            Assert.True(layout["below"].Baseline > logo.Bottom);
+        }
+
+        [Fact]
+        public void Blocks_stand_beside_a_float_as_long_as_it_is_high()
+        {
+            string blocks = string.Concat(Enumerable.Range(1, 8).Select(i => "<div>block " + i + "</div>"));
+            Layout layout = Layout.Of("<img src=# style='float:left;height:50px'>".Replace("#", Logo) + blocks);
+            Assert.Equal(8, layout.Lines.Count);
+            Assert.True(layout["block 1"].Left > 60);
+            Near(0, layout["block 8"].Left);
+            double logo = Assert.Single(layout.Pictures).Bottom;
+            Assert.All(layout.Lines, line => Assert.True(layout[line].Left > 60 || layout[line].Baseline > logo));
+        }
+
+        [Fact]
+        public void Three_columns_can_be_made_with_two_floats()
+        {
+            Layout layout = Layout.Of("<div style='float:left'>Left</div><div style='float:right'>Right</div><div style='text-align:center'>Middle</div><div style='clear:both'></div>After");
+            Assert.Equal(new[] { "Left  Middle  Right", "After" }, layout.Lines);
+            Near(Paper, layout["Right"].Right);
+        }
+
+        [Fact]
+        public void Many_floats_continue_on_the_next_line()
+        {
+            string row = "<div><div style='float:left;width:60%'>#</div><div style='float:left;width:15%'>1</div><div style='float:right;width:25%;text-align:right'>9,50</div></div>";
+            Assert.Equal(new[] { "Tea  1  9,50", "Cake  1  9,50" }, Layout.Of(row.Replace("#", "Tea") + row.Replace("#", "Cake")).Lines);
+        }
+
+        // ---------------------------------------------------------------- boxes in a line of text
+
+        [Theory]
+        [InlineData("<span style='margin-right:12px'>7</span><span style='margin-left:20px'>12,50</span>", 32)]
+        [InlineData("<span style='padding:0 10px'>7</span><span style='padding:0 10px'>12,50</span>", 20)]
+        [InlineData("<span style='display:inline-block;min-width:60px'>7</span><span>12,50</span>", 60 - Paper / 42)]
+        [InlineData("<span style='display:inline-block;margin-right:15px'>7</span><span>12,50</span>", 15)]
+        [InlineData("<table><tr><td>7<span style='margin-left:20px'>12,50</span></td></tr></table>", 20)]
+        public void Margins_and_padding_keep_words_apart(string markup, double gap)
+        {
+            Layout layout = Layout.Of(markup);
+            Assert.Equal("7  12,50", layout.Text);
+            Near(gap, layout["12,50"].Left - layout["7"].Right, 1.5);
+        }
+
+        [Fact]
+        public void Text_that_was_placed_at_the_right_goes_to_the_right()
+        {
+            Layout layout = Layout.Of("<div style='position:relative'>Fanta 33<span style='position:absolute;right:0'>12,50</span></div>");
+            Assert.Equal("Fanta 33  12,50", layout.Text);
+            Near(Paper, layout["12,50"].Right);
+
+            // Any other place cannot be kept, but the two texts must not become one number.
+            layout = Layout.Of("<div style='position:relative'>Table 1<span style='position:absolute;left:150px'>250,00</span></div>");
+            Assert.True(layout["250,00"].Left - layout["Table 1"].Right > 3);
+        }
+
+        [Fact]
+        public void A_framed_word_stays_in_its_line()
+        {
+            Layout layout = Layout.Of("<p style='margin:0'>Status: <span style='border:1px solid #000;padding:2px 6px'>PAID</span> now</p>");
+            Assert.Single(layout.Lines);
+            Rect frame = layout.Shapes.Single(shape => shape.Width > 20 && shape.Width < 60 && shape.Height > 10);
+            Near(frame.Left + 7, layout["PAID"].Left, 0.5);
+            Near(frame.Right - 7, layout["PAID"].Right, 0.5);
+            Assert.True(layout["Status:"].Right < frame.Left && frame.Right < layout["now"].Left);
+
+            layout = Layout.Of("<div style='text-align:center'><b style='border:2px solid;padding:4px'>TABLE 7</b></div>");
+            Near(Paper / 2, layout["TABLE 7"].Center);
+        }
+
+        [Theory]
+        [InlineData("<div style='display:flex;justify-content:space-between'><div>Status: #</div><div>12,50</div></div>")]
+        [InlineData("<table><tr><td>Status: #</td><td align=right>12,50</td></tr></table>")]
+        [InlineData("<div><span style='float:right'>12,50</span>Status: #</div>")]
+        [InlineData("<span style='display:inline-block'>Status: #</span> 12,50")]
+        public void A_framed_word_does_not_wrap_when_there_is_room(string markup)
+        {
+            foreach (string frame in new[] { "border:1px solid;padding:0 4px", "display:inline-block;border:1px solid;padding:1px 3px" })
+                Assert.Contains("Status:  PAID", Layout.Of(markup.Replace("#", "<span style='" + frame + "'>PAID</span>")).Text);
+        }
+
+        [Fact]
+        public void A_box_with_blocks_in_it_shrinks_to_its_content()
+        {
+            Layout layout = Layout.Of("<div style='text-align:center'><span style='display:inline-block;border:1px solid'><div>Table</div><div>12</div></span></div>");
+            Assert.Equal(new[] { "Table", "12" }, layout.Lines);
+            Near(Paper / 2, layout["Table"].Center, 1.5);
+            Assert.DoesNotContain(layout.Shapes, shape => shape.Width > 60);
+        }
+
+        [Fact]
+        public void An_empty_box_is_a_line_to_sign_on()
+        {
+            Layout layout = Layout.Of("<div>Sign: <span style='display:inline-block;width:120px;border-bottom:1px solid #000'></span></div>");
+            Assert.Contains(layout.Shapes, shape => shape.Width > 118 && shape.Width < 122);
+            layout = Layout.Of("<div><span style='display:inline-block;width:12px;height:12px;border:1px solid'></span> paid</div>");
+            Assert.True(layout["paid"].Left > 14);
+        }
+
+        [Fact]
+        public void A_line_break_behind_a_row_of_boxes_does_not_leave_an_empty_line()
+        {
+            string row = "<span style='display:inline-block;width:70%'>#</span><span style='display:inline-block;width:30%;text-align:right'>35,00</span><br>";
+            Layout layout = Layout.Of("<div>" + row.Replace("#", "Cola") + row.Replace("#", "Bread") + "</div>");
+            Assert.Equal(new[] { "Cola  35,00", "Bread  35,00" }, layout.Lines);
+            Near(Layout.Of("a<br>b").Height, layout.Height, 1);
+
+            // The second one makes an empty line.
+            Near(Layout.Of("a<br><br>b").Height, Layout.Of("<div>" + row + "<br>" + row + "</div>").Height, 1);
+        }
+    }
+}

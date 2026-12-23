@@ -71,7 +71,7 @@ A tag at the start of a line says how the line prints. Everything else is ordina
 | Tag | What it does |
 |---|---|
 | `<L>` `<C>` `<R>` | Left, center, right. `<L>Total<R>12.50` puts both parts on one line. |
-| `<C11>` `<L10>` `<R01>` | Large text. The first digit makes it higher, the second one wider. |
+| `<C11>` `<L10>` `<R01>` | Large text. The first digit makes it higher, the second one wider. In `<L>Total<R11>12.50` only the amount is large. |
 | `<T>` | Bold line. `<EB>` switches bold on and `<DB>` off, also across lines. |
 | `<F>=` | Fills the line with a pattern. |
 | `<J:L,R,R>a \| b \| c` | Columns. Lines below each other share the widths, and the letters align the columns. |

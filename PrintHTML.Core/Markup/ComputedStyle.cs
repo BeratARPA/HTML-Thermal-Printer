@@ -35,7 +35,10 @@ namespace PrintHTML.Core.Markup
         public bool IsPercent { get; }
 
         /// <summary>The length in pixels; percentages count from <paramref name="basis"/>, auto is 0. Never negative.</summary>
-        public double Resolve(double basis) => Math.Max(0, IsPercent ? _value * basis / 100 : _value);
+        public double Resolve(double basis) => Math.Max(0, ResolveSigned(basis));
+
+        /// <summary>For text-indent, which is negative when the first line begins to the left of the others.</summary>
+        public double ResolveSigned(double basis) => IsPercent ? _value * basis / 100 : _value;
     }
 
     internal readonly struct BorderSide
@@ -105,12 +108,13 @@ namespace PrintHTML.Core.Markup
         /// <summary>True when lines, lists and table columns start at the right.</summary>
         public bool IsRightToLeft => Direction == FlowDirection.RightToLeft;
         public BorderSide BorderLeft, BorderTop, BorderRight, BorderBottom;
-        public Length Width = Length.Auto, MaxWidth = Length.Auto, Height = Length.Auto;
+        public Length Width = Length.Auto, MinWidth, MaxWidth = Length.Auto, Height = Length.Auto;
         public bool CollapseBorders;
         public double BorderSpacing;
         public FloatKind Float;
         public bool Clear;
         public JustifyKind Justify;
+        public JustifyKind AlignItems;                         // only of a flex column; Start also stands for the default, which fills the width
         public bool FlexColumn, FlexWrap;
         public double FlexGrow;
         public Length FlexBasis = Length.Auto;
@@ -123,6 +127,15 @@ namespace PrintHTML.Core.Markup
         public double EffectiveLineHeight => double.IsNaN(LineHeightFactor) ? LineHeight : LineHeightFactor * FontSize;
 
         public bool IsInline => Display == DisplayKind.Inline || Display == DisplayKind.InlineBlock;
+
+        public bool HasBorder => BorderLeft.IsVisible || BorderTop.IsVisible || BorderRight.IsVisible || BorderBottom.IsVisible;
+
+        /// <summary>
+        /// True for an inline element whose text simply runs on in the line. One with a border, or with a background that is larger than
+        /// the text, becomes a small box.
+        /// </summary>
+        public bool IsRunning => Display == DisplayKind.Inline && !HasBorder
+            && (Background == null || (PaddingLeft ?? Length.Zero).Resolve(1) + (PaddingRight ?? Length.Zero).Resolve(1) == 0);
 
         /// <summary>Applies text-transform.</summary>
         public string ApplyCase(string text, CultureInfo culture)
@@ -169,7 +182,7 @@ namespace PrintHTML.Core.Markup
                 LineThrough = parent.LineThrough,
                 Variables = parent.Variables
             };
-            if (parent.Display == DisplayKind.Inline)
+            if (parent.IsRunning)
             {
                 // <mark>one <b>two</b></mark>: the background lies behind the inner element as well.
                 style.Background = parent.Background;

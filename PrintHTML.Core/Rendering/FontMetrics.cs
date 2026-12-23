@@ -33,12 +33,37 @@ namespace PrintHTML.Core.Rendering
             double width = 0;
             foreach (char c in text)
             {
-                // Characters from fallback fonts and surrogate pairs need the real text engine.
-                if (!font.CharacterToGlyphMap.TryGetValue(c, out ushort glyph)) return MeasureSlowly(text, family, size, weight, style);
+                // Characters from fallback fonts, surrogate pairs and letters that join their neighbours need the real text engine.
+                if (IsJoined(c) || !font.CharacterToGlyphMap.TryGetValue(c, out ushort glyph)) return MeasureSlowly(text, family, size, weight, style);
                 width += font.AdvanceWidths[glyph];
             }
             return width * size;
         }
+
+        /// <summary>How far the letters of a text rise above the line they stand on and fall below it.</summary>
+        public static (double Above, double Below) MeasureHeight(string text, FontFamily family, double size, FontWeight weight, FontStyle style)
+        {
+            GlyphTypeface? font = Find(family.Source, weight, style);
+            double above = 0, below = 0;
+            foreach (char c in text)
+            {
+                if (char.IsWhiteSpace(c)) continue;
+                double rise = family.Baseline, fall = family.LineSpacing - family.Baseline; // for letters from fallback fonts
+                if (font != null && !IsJoined(c) && font.CharacterToGlyphMap.TryGetValue(c, out ushort glyph))
+                {
+                    fall = font.DistancesFromHorizontalBaselineToBlackBoxBottom[glyph];
+                    rise = font.AdvanceHeights[glyph] - font.TopSideBearings[glyph] - font.BottomSideBearings[glyph] - fall;
+                }
+                above = Math.Max(above, rise);
+                below = Math.Max(below, fall);
+            }
+            return (above * size, below * size);
+        }
+
+        /// <summary>Accents that sit on the letter before them, Hebrew, Arabic, the scripts of India and South-East Asia, and Khmer.</summary>
+        private static bool IsJoined(char c)
+            => c >= '\u0300' && (c <= '\u036F' || (c >= '\u0590' && c <= '\u109F') || (c >= '\u1780' && c <= '\u17FF')
+                || (c >= '\uFB1D' && c <= '\uFDFF') || (c >= '\uFE70' && c <= '\uFEFE'));
 
         private static double MeasureSlowly(string text, string family, double size, FontWeight weight, FontStyle style)
         {

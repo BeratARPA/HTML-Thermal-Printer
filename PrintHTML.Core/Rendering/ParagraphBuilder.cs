@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,6 +15,7 @@ namespace PrintHTML.Core.Rendering
     internal sealed class ParagraphBuilder
     {
         private const int TabSize = 8;
+        private static readonly char[] Blanks = { ' ', '\n', '\t' };
 
         private readonly ComputedStyle _block;
         private readonly double _width;
@@ -28,8 +30,9 @@ namespace PrintHTML.Core.Rendering
         private int _lineStart;
         private int _column;
         private double _lineHeight = double.NaN;
-        private bool _hasObjects;
+        private bool _keepsHeight; // the line is never lower than what stands in it
         private bool _isFirst = true;
+        private bool _fitsOnLine; // of text that should not wrap
 
         /// <param name="block">Style of the block the text stands in.</param>
         /// <param name="width">Width of the block; wide letters have to be split by hand when they do not fit.</param>
@@ -51,7 +54,10 @@ namespace PrintHTML.Core.Rendering
         {
             bool keepSpaces = style.WhiteSpace == WhiteSpaceKind.PreWrap;
             bool keepBreaks = keepSpaces || style.WhiteSpace == WhiteSpaceKind.PreLine;
-            foreach (char c in style.ApplyCase(text, _culture))
+            text = style.ApplyCase(text, _culture);
+            if (style.WhiteSpace == WhiteSpaceKind.NoWrap)
+                _fitsOnLine = Measure(string.Join(" ", text.Split(Blanks, StringSplitOptions.RemoveEmptyEntries)), style) <= _width;
+            foreach (char c in text)
             {
                 if (c == '\n' && keepBreaks) AddLineBreak();
                 else if (c == ' ' || c == '\n' || c == '\t')
@@ -70,14 +76,22 @@ namespace PrintHTML.Core.Rendering
             StartLine();
         }
 
+        /// <summary>Adds empty room that is no blank: a line can start with it, and a blank before it still counts.</summary>
+        public void AddGap(double width)
+        {
+            if (width <= 0) return;
+            EndRun();
+            _inlines.Add(new InlineUIContainer(new Border { Width = width }));
+        }
+
         /// <summary>Adds a picture, a code or a box that behaves like a big letter.</summary>
         public void AddObject(FrameworkElement element, ComputedStyle style)
         {
             FlushSpace();
             EndRun();
-            _inlines.Add(new InlineUIContainer(element) { BaselineAlignment = style.VerticalAlign });
+            _inlines.Add(new InlineUIContainer(element) { BaselineAlignment = style.IsInline ? style.VerticalAlign : BaselineAlignment.Baseline });
             _lineIsEmpty = false;
-            _hasObjects = true;
+            _keepsHeight = true;
         }
 
         /// <summary>Returns the collected content and starts anew; null when there is none.</summary>
@@ -110,21 +124,29 @@ namespace PrintHTML.Core.Rendering
             var paragraph = new Paragraph { Margin = new Thickness(0), TextAlignment = _block.TextAlign, FlowDirection = _block.Direction };
             SetFont(paragraph, _block, null);
             paragraph.Inlines.AddRange(inlines);
-            if (_isFirst) paragraph.TextIndent = _block.TextIndent.Resolve(_width);
+            if (_isFirst) paragraph.TextIndent = Indent();
             _isFirst = false;
             double lineHeight = double.IsNaN(_lineHeight) ? _block.EffectiveLineHeight : _lineHeight;
             if (lineHeight >= 0.1)
             {
                 paragraph.LineHeight = lineHeight;
-                // An exact line height would cut pictures and codes off.
-                paragraph.LineStackingStrategy = _hasObjects ? LineStackingStrategy.MaxHeight : LineStackingStrategy.BlockLineHeight;
+                // An exact line height would cut off pictures, codes and raised text.
+                paragraph.LineStackingStrategy = _keepsHeight ? LineStackingStrategy.MaxHeight : LineStackingStrategy.BlockLineHeight;
             }
             if (_inlines.Count == 0)
             {
                 _lineHeight = double.NaN;
-                _hasObjects = false;
+                _keepsHeight = false;
             }
             return paragraph;
+        }
+
+        /// <summary>A negative indent needs a margin or padding to hang out into; without one the first letters would be cut off.</summary>
+        private double Indent()
+        {
+            Length margin = _block.IsRightToLeft ? _block.MarginRight : _block.MarginLeft;
+            Length padding = (_block.IsRightToLeft ? _block.PaddingRight : _block.PaddingLeft) ?? Length.Zero;
+            return Math.Max(_block.TextIndent.ResolveSigned(_width), -margin.Resolve(_width) - padding.Resolve(_width));
         }
 
         private void StartLine()
@@ -151,7 +173,8 @@ namespace PrintHTML.Core.Rendering
                 EndRun();
                 _textStyle = style;
             }
-            _text.Append(c == ' ' && style.WhiteSpace == WhiteSpaceKind.NoWrap ? '\u00A0' : c, count);
+            // Text that is too long for one line at least wraps between its words and not in the middle of them.
+            _text.Append(c == ' ' && style.WhiteSpace == WhiteSpaceKind.NoWrap && _fitsOnLine ? '\u00A0' : c, count);
             _column += count;
             _lineIsEmpty = false;
         }
@@ -175,8 +198,16 @@ namespace PrintHTML.Core.Rendering
             var run = new Run(text);
             SetFont(run, style, _block);
             if (scale != 1) run.FontSize = Math.Max(0.1, style.FontSize * scale);
-            if (style.Background != null) run.Background = _resources.GetBrush(style.Background.Value);
-            if (style.VerticalAlign != BaselineAlignment.Baseline) run.BaselineAlignment = style.VerticalAlign;
+            if (style.IsRunning)
+            {
+                // Those of a block or a box are not meant for its text: the box draws its background itself.
+                if (style.Background != null) run.Background = _resources.GetBrush(style.Background.Value);
+                if (style.VerticalAlign != BaselineAlignment.Baseline)
+                {
+                    run.BaselineAlignment = style.VerticalAlign;
+                    _keepsHeight = true;
+                }
+            }
             TextDecorationCollection? decorations = Decorations(style);
             if (decorations != null) run.TextDecorations = decorations;
             _inlines.Add(run);
@@ -185,15 +216,54 @@ namespace PrintHTML.Core.Rendering
         /// <summary>WPF cannot make letters wider or narrower inside a paragraph, so every word becomes a scaled picture of itself.</summary>
         private void AddStretched(string text, ComputedStyle style)
         {
-            int pos = 0;
-            while (pos < text.Length)
+            string[] words = text.Split(' ');
+            for (int i = 0; i < words.Length;)
             {
-                int start = pos;
-                bool blank = text[pos] == ' ';
-                while (pos < text.Length && text[pos] == ' ' == blank) pos++;
-                if (blank) for (int i = start; i < pos; i++) AddStretchedBlank(style);
-                else AddStretchedWord(text.Substring(start, pos - start), style);
+                // The words of the other writing direction run the other way. For WPF pictures have no direction, so it has to be told.
+                int start = _inlines.Count, end = FindForeignEnd(words, i);
+                bool rightToLeft = _block.IsRightToLeft != end > 0;
+                for (int first = i; i < Math.Max(end, first + 1); i++)
+                {
+                    if (i > first) AddStretchedBlank(style);
+                    AddStretchedWord(words[i], style);
+                    // An invisible letter with a direction. Without one WPF searches the whole paragraph for it, again for every word.
+                    AddRun(rightToLeft ? "\u200F" : "\u200E", style, 0);
+                }
+                if (end > 0) Turn(start);
+                if (i < words.Length) AddStretchedBlank(style);
             }
+        }
+
+        /// <summary>Finds the end of a group of words that run against the direction of the paragraph; 0 when none starts here.</summary>
+        private int FindForeignEnd(string[] words, int start)
+        {
+            bool? foreign = !_block.IsRightToLeft;
+            int end = 0;
+            for (int i = start; i < words.Length; i++)
+            {
+                bool? direction = IsRightToLeft(words[i]);
+                if (direction == foreign) end = i + 1;
+                else if (end == 0 || direction != null) break;
+                else if (words[i].Any(char.IsDigit)) end = i + 1; // numbers belong to the words before them
+            }
+            return end;
+        }
+
+        /// <summary>The direction of the first letter, null when there is none.</summary>
+        private static bool? IsRightToLeft(string word)
+        {
+            foreach (char c in word)
+                if (char.IsLetter(c)) return (c >= '\u0590' && c <= '\u08FF') || (c >= '\uFB1D' && c <= '\uFEFC');
+            return null;
+        }
+
+        /// <summary>Lets everything that was added since then run in the other direction.</summary>
+        private void Turn(int start)
+        {
+            var span = new Span { FlowDirection = _block.IsRightToLeft ? FlowDirection.LeftToRight : FlowDirection.RightToLeft };
+            span.Inlines.AddRange(_inlines.GetRange(start, _inlines.Count - start));
+            _inlines.RemoveRange(start, _inlines.Count - start);
+            _inlines.Add(span);
         }
 
         private void AddStretchedBlank(ComputedStyle style)
@@ -205,17 +275,15 @@ namespace PrintHTML.Core.Rendering
 
         private void AddStretchedWord(string word, ComputedStyle style)
         {
-            _hasObjects = true;
+            _keepsHeight |= word.Length > 0;
             for (int start = 0; start < word.Length;)
             {
                 // A word that is wider than the paper has to be cut, otherwise its end would be lost.
                 int end = start;
-                double width = 0;
                 while (end < word.Length)
                 {
                     int next = end + (char.IsHighSurrogate(word[end]) && end + 1 < word.Length ? 2 : 1);
-                    width += FontMetrics.Measure(word.Substring(end, next - end), style.FontFamily, style.FontSize, style.FontWeight, style.FontStyle) * style.Stretch;
-                    if (width > _width && end > start) break;
+                    if (end > start && Measure(word.Substring(start, next - start), style) > _width) break;
                     end = next;
                 }
 
@@ -229,13 +297,16 @@ namespace PrintHTML.Core.Rendering
                     Foreground = _resources.GetBrush(style.Color),
                     LayoutTransform = new ScaleTransform(style.Stretch, 1)
                 };
-                if (style.Background != null) text.Background = _resources.GetBrush(style.Background.Value);
+                if (style.IsRunning && style.Background != null) text.Background = _resources.GetBrush(style.Background.Value);
                 TextDecorationCollection? decorations = Decorations(style);
                 if (decorations != null) text.TextDecorations = decorations;
-                _inlines.Add(new InlineUIContainer(text) { BaselineAlignment = style.VerticalAlign });
+                _inlines.Add(new InlineUIContainer(text) { BaselineAlignment = style.IsRunning ? style.VerticalAlign : BaselineAlignment.Baseline });
                 start = end;
             }
         }
+
+        private static double Measure(string text, ComputedStyle style)
+            => FontMetrics.Measure(text, style.FontFamily, style.FontSize, style.FontWeight, style.FontStyle) * style.Stretch;
 
         /// <summary>Sets the font properties that differ from the surrounding element.</summary>
         private void SetFont(TextElement element, ComputedStyle style, ComputedStyle? outer)

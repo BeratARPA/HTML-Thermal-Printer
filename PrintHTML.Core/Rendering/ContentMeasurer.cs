@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using PrintHTML.Core.Markup;
@@ -18,9 +19,14 @@ namespace PrintHTML.Core.Rendering
         private const double DefaultBarcodeWidth = 300;
         private const double DefaultBarcodeHeight = 100;
 
+        /// <summary>Chinese, Japanese and Korean text has few blanks or none and may wrap between any two characters.</summary>
+        private static readonly Regex Ideographs = new Regex("[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+", RegexOptions.CultureInvariant);
+
         private readonly RenderContext _context;
         private readonly RenderResources _resources;
         private readonly Dictionary<HtmlNode, ColumnSize> _content = new Dictionary<HtmlNode, ColumnSize>();
+        private readonly Dictionary<HtmlNode, double> _markers = new Dictionary<HtmlNode, double>(); // by list
+        private readonly Dictionary<HtmlNode, int> _numbers = new Dictionary<HtmlNode, int>();       // by list item
         private readonly Dictionary<HtmlNode, TableGrid> _grids = new Dictionary<HtmlNode, TableGrid>();
         private readonly Dictionary<TableGrid, ColumnSize[]> _columns = new Dictionary<TableGrid, ColumnSize[]>();
 
@@ -35,8 +41,27 @@ namespace PrintHTML.Core.Rendering
 
         public double CharacterWidth(ComputedStyle style) => MeasureText("0", style);
 
+        /// <summary>Pictures and codes: elements that are drawn as a whole.</summary>
+        public static bool IsObject(HtmlNode node) => node.Name == "img" || node.Name == "ph-qr" || node.Name == "ph-barcode";
+
+        /// <summary>
+        /// True for two texts that would read as one when they touch. A colon keeps them apart, and what is coloured, framed or a picture
+        /// stands as close to the next element as the author wants.
+        /// </summary>
+        public static bool MayMerge(HtmlNode item, HtmlNode next) => IsPlain(item) && IsPlain(next) && !EndsWithColon(item);
+
+        private static bool IsPlain(HtmlNode node) => node.IsText || (!IsObject(node) && !node.Style.HasBorder && node.Style.Background == null);
+
+        private static bool EndsWithColon(HtmlNode node)
+        {
+            if (node.IsText) return node.Text.TrimEnd().EndsWith(":", StringComparison.Ordinal);
+            HtmlNode? last = node.Children.FindLast(child => !child.IsBlankText);
+            return last != null && EndsWithColon(last);
+        }
+
         /// <summary>Width of an element with its margins, borders and padding.</summary>
-        public ColumnSize MeasureBox(HtmlNode node)
+        /// <param name="ofContent">What the content needs, even if the element has a width of its own.</param>
+        public ColumnSize MeasureBox(HtmlNode node, bool ofContent = false)
         {
             if (node.IsText) return MeasureContent(node);
 
@@ -48,15 +73,29 @@ namespace PrintHTML.Core.Rendering
             Thickness padding = Padding(node, 0);
             double insets = style.BorderLeft.Width + style.BorderRight.Width + padding.Left + padding.Right;
             double min = size.Min + insets, max = size.Max + insets;
-            if (!style.Width.IsAuto && !style.Width.IsPercent)
+            if (!IsObject(node)) // pictures and codes have already got their size
             {
-                max = style.Width.Resolve(0);
-                min = Math.Min(min, max);
+                if (!style.Width.IsAuto && !style.Width.IsPercent)
+                {
+                    if (style.Display != DisplayKind.Table) min = Math.Min(min, style.Width.Resolve(0)); // no table is narrower than its words
+                    if (!ofContent) max = style.Width.Resolve(0);
+                }
+                if (!style.MaxWidth.IsAuto && !style.MaxWidth.IsPercent) max = Math.Min(max, style.MaxWidth.Resolve(0));
             }
-            if (!style.MaxWidth.IsAuto && !style.MaxWidth.IsPercent) max = Math.Min(max, style.MaxWidth.Resolve(0));
 
+            min = Math.Max(min, style.MinWidth.Resolve(0));
             double margins = style.MarginLeft.Resolve(0) + style.MarginRight.Resolve(0);
-            return new ColumnSize(min + margins, max + margins);
+            return new ColumnSize(min + margins, Math.Max(min, max) + margins) { Margins = margins };
+        }
+
+        /// <summary>The distance between the left and right edge of an element and its content.</summary>
+        public Thickness SideInsets(HtmlNode node)
+        {
+            ComputedStyle style = node.Style;
+            Thickness padding = Padding(node, 0);
+            return new Thickness(
+                style.MarginLeft.Resolve(0) + style.BorderLeft.Width + padding.Left, 0,
+                style.MarginRight.Resolve(0) + style.BorderRight.Width + padding.Right, 0);
         }
 
         /// <summary>Width of what is inside an element.</summary>
@@ -65,13 +104,11 @@ namespace PrintHTML.Core.Rendering
             if (_content.TryGetValue(node, out ColumnSize size)) return size;
 
             var line = new Line();
-            if (node.IsText)
-            {
-                AddText(line, node);
-            }
+            if (node.IsText) AddText(line, node);
+            else if (IsObject(node)) line.AddBox(MeasureObject(node));
             else
             {
-                line.AddWord(node.Style.TextIndent.Resolve(0));
+                if (!node.Style.IsInline) line.AddWord(node.Style.TextIndent.Resolve(0));
                 foreach (HtmlNode child in node.Children) AddNode(line, child);
             }
             line.End();
@@ -96,11 +133,6 @@ namespace PrintHTML.Core.Rendering
                 case "wbr":
                     line.EndWord();
                     return;
-                case "img":
-                case "ph-qr":
-                case "ph-barcode":
-                    line.AddBox(MeasureObject(node));
-                    return;
                 case "ph-fill":
                     line.AddBox(new ColumnSize(0, MeasureText(node["pattern"] ?? "-", style)));
                     return;
@@ -110,16 +142,20 @@ namespace PrintHTML.Core.Rendering
                     return;
             }
 
-            if (style.Display == DisplayKind.Inline && style.Float == FloatKind.None)
+            if (style.IsRunning && !IsObject(node))
             {
+                Thickness gaps = Gaps(node, 0);
+                line.AddGap(gaps.Left);
                 foreach (HtmlNode child in node.Children) AddNode(line, child);
+                line.AddGap(gaps.Right);
                 return;
             }
 
             ColumnSize box = MeasureBox(node);
             bool ownLine = !style.IsInline && style.Float == FloatKind.None;
             if (ownLine) line.End();
-            line.AddBox(style.Float == FloatKind.None ? box : new ColumnSize(box.Min, box.Max + CharacterWidth(style)));
+            else box.Max += style.Float == FloatKind.None ? 2 * Slack : CharacterWidth(style);
+            line.AddBox(box);
             if (ownLine) line.End();
         }
 
@@ -135,7 +171,7 @@ namespace PrintHTML.Core.Rendering
                 char c = i < text.Length ? text[i] : '\0';
                 if (i < text.Length && c != ' ' && c != '\n' && c != '\t') continue;
 
-                if (i > start) line.AddWord(MeasureText(text.Substring(start, i - start), style));
+                if (i > start) AddWord(line, text.Substring(start, i - start), style);
                 start = i + 1;
                 if (i == text.Length) break;
                 if (c == '\n' && (keep || style.WhiteSpace == WhiteSpaceKind.PreLine)) line.End();
@@ -144,13 +180,21 @@ namespace PrintHTML.Core.Rendering
             }
         }
 
+        private void AddWord(Line line, string word, ComputedStyle style)
+        {
+            double width = MeasureText(word, style);
+            string[] parts = style.WhiteSpace == WhiteSpaceKind.NoWrap ? Array.Empty<string>() : Ideographs.Split(word);
+            if (parts.Length < 2) line.AddWord(width);
+            else line.AddBox(new ColumnSize(Math.Min(width, Math.Max(2 * style.FontSize * style.Stretch, parts.Max(part => MeasureText(part, style)))), width));
+        }
+
         /// <summary>The non-blank children of a flex container.</summary>
         public static List<HtmlNode> FlexItems(IEnumerable<HtmlNode> children)
             => children.Where(child => !child.IsBlankText && (child.IsText || child.Style.Display != DisplayKind.None)).ToList();
 
         private ColumnSize MeasureFlex(HtmlNode node)
         {
-            ColumnSize[] items = FlexItems(node.Children).Select(MeasureBox).ToArray();
+            ColumnSize[] items = FlexItems(node.Children).Select(item => MeasureBox(item)).ToArray();
             double gap = node.Name == "ph-row" ? CharacterWidth(node.Style) : node.Style.Gap;
             ColumnSize size = Sum(items, gap);
             return node.Style.FlexWrap && items.Length > 0 ? new ColumnSize(items.Max(item => item.Min), size.Max) : size;
@@ -162,41 +206,105 @@ namespace PrintHTML.Core.Rendering
             return new ColumnSize(columns.Sum(column => column.Min) + gaps, columns.Sum(column => column.Width.IsPercent ? column.Max : column.Preferred(0)) + gaps);
         }
 
-        /// <summary>Room for the numbers or bullets of a list whose padding is not set; 0 for other elements.</summary>
-        public double ListIndent(HtmlNode node)
+        /// <summary>
+        /// The distance that margins and padding leave in front of the text of an inline element and behind it. There is none around blocks,
+        /// which begin on a new line anyway.
+        /// </summary>
+        /// <param name="available">What percentages refer to.</param>
+        public static Thickness Gaps(HtmlNode node, double available)
         {
-            List<HtmlNode> items = node.Children.Where(child => !child.IsText && child.Style.Display == DisplayKind.ListItem).ToList();
-            return items.Count == 0 ? 0 : MarkerWidth(items, StartNumber(node));
+            ComputedStyle style = node.Style;
+            double left = style.MarginLeft.Resolve(available) + (style.PaddingLeft ?? Length.Zero).Resolve(available);
+            double right = style.MarginRight.Resolve(available) + (style.PaddingRight ?? Length.Zero).Resolve(available);
+            if ((left == 0 && right == 0) || HasBlocks(node)) return default;
+            return style.IsRightToLeft ? new Thickness(right, 0, left, 0) : new Thickness(left, 0, right, 0);
         }
 
-        /// <summary>Width of the widest number or bullet with the distance to the text.</summary>
-        public double MarkerWidth(List<HtmlNode> items, int start)
+        public static bool HasBlocks(HtmlNode node)
+            => node.Children.Any(child => !child.IsText && child.Style.Display != DisplayKind.None && (!child.Style.IsInline || HasBlocks(child)));
+
+        // ---------------------------------------------------------------- lists
+
+        private static IEnumerable<HtmlNode> ListItems(HtmlNode list)
+            => list.Children.Where(child => !child.IsText && child.Style.Display == DisplayKind.ListItem);
+
+        /// <summary>The number of a list item. All items of the list count, whatever stands between them.</summary>
+        public int ItemNumber(HtmlNode item)
         {
-            ComputedStyle style = items[0].Style;
-            int last = start + items.Count - 1, characters;
+            if (_numbers.TryGetValue(item, out int number)) return number;
+
+            number = ReadNumber(item.Parent!["start"]) ?? 1;
+            foreach (HtmlNode sibling in ListItems(item.Parent!))
+            {
+                number = ReadNumber(sibling["value"]) ?? number;
+                _numbers[sibling] = number++;
+            }
+            return _numbers[item];
+        }
+
+        private static int? ReadNumber(string? text)
+            => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number > 0 && number < 100000 ? number : (int?)null;
+
+        /// <summary>Room for the widest number or bullet of a list with the distance to the text; 0 for elements without list items.</summary>
+        public double MarkerWidth(HtmlNode list)
+        {
+            if (!_markers.TryGetValue(list, out double width))
+                _markers[list] = width = ListItems(list).Select(item => MarkerWidth(item.Style, ItemNumber(item))).DefaultIfEmpty().Max();
+            return width;
+        }
+
+        private double MarkerWidth(ComputedStyle style, int number)
+        {
+            int characters;
             switch (style.ListStyle)
             {
                 case TextMarkerStyle.None: return 0;
-                case TextMarkerStyle.Decimal: characters = last.ToString(CultureInfo.InvariantCulture).Length + 1; break;
-                case TextMarkerStyle.LowerLatin: case TextMarkerStyle.UpperLatin: characters = last > 26 ? 3 : 2; break;
-                case TextMarkerStyle.LowerRoman: case TextMarkerStyle.UpperRoman: characters = RomanLength(start, last) + 1; break;
+                case TextMarkerStyle.Decimal: characters = number.ToString(CultureInfo.InvariantCulture).Length + 1; break;
+                case TextMarkerStyle.LowerLatin: case TextMarkerStyle.UpperLatin: characters = number > 26 ? 3 : 2; break;
+                case TextMarkerStyle.LowerRoman: case TextMarkerStyle.UpperRoman: characters = RomanLength(number) + 1; break;
                 default: characters = 1; break;
             }
             return (characters + 1) * CharacterWidth(style);
         }
 
-        /// <summary>Length of the longest Roman number in a range.</summary>
-        private static int RomanLength(int first, int last)
+        private static int RomanLength(int number)
         {
             int[] digits = { 0, 1, 2, 3, 2, 1, 2, 3, 4, 2 }; // "", I, II, III, IV, V, VI, VII, VIII, IX
-            int longest = 1;
-            for (int number = first; number <= Math.Min(last, first + 1000); number++)
-                longest = Math.Max(longest, number / 1000 + digits[number / 100 % 10] + digits[number / 10 % 10] + digits[number % 10]);
-            return longest;
+            return number / 1000 + digits[number / 100 % 10] + digits[number / 10 % 10] + digits[number % 10];
         }
 
-        public static int StartNumber(HtmlNode list)
-            => int.TryParse(list["start"], NumberStyles.None, CultureInfo.InvariantCulture, out int start) && start > 0 && start < 100000 ? start : 1;
+        // ---------------------------------------------------------------- heights
+
+        /// <summary>Height of a line of text. Without a line height of its own it depends on the font, so this is not exact.</summary>
+        public static double LineHeight(ComputedStyle style) => double.IsNaN(style.EffectiveLineHeight) ? style.FontSize * 1.2 : style.EffectiveLineHeight;
+
+        /// <summary>Roughly how high an element gets. It decides how many lines stand beside a floating logo.</summary>
+        public double EstimateHeight(HtmlNode node, double width)
+        {
+            ComputedStyle style = node.Style;
+            if (node.IsText) return node.IsBlankText ? 0 : LineHeight(style) * Math.Ceiling(MeasureContent(node).Max / Math.Max(1, width));
+
+            Thickness padding = Padding(node, 0);
+            double height = Math.Max(style.MarginTop.Resolve(0), style.MarginBottom.Resolve(0))
+                + style.BorderTop.Width + padding.Top + padding.Bottom + style.BorderBottom.Width;
+            if (IsObject(node)) return height + ObjectSize(node, width).Height;
+
+            double line = 0;
+            foreach (HtmlNode child in node.Children)
+            {
+                if (!child.IsText && child.Style.Display == DisplayKind.None) continue;
+                double own = child.Name == "br" ? (line > 0 ? 0 : LineHeight(style)) : EstimateHeight(child, width);
+                bool sharesLine = child.IsText || (child.Style.IsInline && child.Name != "br") || child.Style.Display == DisplayKind.Cell
+                    || child.Style.Float != FloatKind.None || (style.Display == DisplayKind.Flex && !style.FlexColumn);
+                if (sharesLine) line = Math.Max(line, own);
+                else
+                {
+                    height += line + own;
+                    line = 0;
+                }
+            }
+            return height + line;
+        }
 
         // ---------------------------------------------------------------- tables
 
@@ -206,7 +314,21 @@ namespace PrintHTML.Core.Rendering
             return grid;
         }
 
-        public ColumnSize[] GetColumns(TableGrid grid)
+        /// <summary>
+        /// The columns of a table that has to fit into the given width. Tables made for wide paper often have more padding than text;
+        /// before the words are cut, the padding gets smaller.
+        /// </summary>
+        public ColumnSize[] GetColumns(TableGrid grid, double available)
+        {
+            while (grid.PaddingScale > 0 && GetColumns(grid).Sum(column => column.Min) > available)
+            {
+                grid.PaddingScale = Math.Max(0, grid.PaddingScale - 0.1);
+                _columns.Remove(grid);
+            }
+            return GetColumns(grid);
+        }
+
+        private ColumnSize[] GetColumns(TableGrid grid)
         {
             if (_columns.TryGetValue(grid, out ColumnSize[]? columns)) return columns;
 
@@ -223,8 +345,9 @@ namespace PrintHTML.Core.Rendering
                 double inset = insets.Left + insets.Right + grid.VerticalBorder(cell.Column, cell.Row).Width + Slack;
                 if (cell.EndColumn == grid.ColumnCount) inset += grid.VerticalBorder(cell.EndColumn, cell.Row).Width;
                 ColumnSize content = MeasureContent(cell.Node);
-                Spread(columns, cell, content.Min + inset, (ref ColumnSize column) => ref column.Min);
-                Spread(columns, cell, content.Max + inset, (ref ColumnSize column) => ref column.Max);
+                double least = IsCell(cell) ? cell.Node.Style.MinWidth.Resolve(0) : 0;
+                Spread(columns, cell, Math.Max(least, content.Min + inset), (ref ColumnSize column) => ref column.Min);
+                Spread(columns, cell, Math.Max(least, content.Max + inset), (ref ColumnSize column) => ref column.Max);
 
                 if (cell.ColumnSpan == 1 && IsCell(cell)) columns[cell.Column].Width = Prefer(columns[cell.Column].Width, cell.Node.Style.Width);
             }
@@ -262,7 +385,7 @@ namespace PrintHTML.Core.Rendering
         public Thickness Padding(HtmlNode node, double available)
         {
             ComputedStyle style = node.Style;
-            double indent = ListIndent(node);
+            double indent = MarkerWidth(node);
             return new Thickness(
                 style.PaddingLeft?.Resolve(available) ?? (style.IsRightToLeft ? 0 : indent),
                 style.PaddingTop?.Resolve(available) ?? 0,
@@ -272,20 +395,24 @@ namespace PrintHTML.Core.Rendering
 
         /// <summary>
         /// Padding of a cell. Unless the author says otherwise there is only room beside borders. Columns without a line between them
-        /// are always one character apart, or "1" and "250,00" would read as "1250,00".
+        /// are always about one character apart, or "1" and "250,00" would read as "1250,00".
         /// </summary>
         public Thickness CellPadding(TableGrid grid, GridCell cell)
         {
-            const double besideBorder = 3;
+            const double besideBorder = 3, least = 2, leastBlank = 0.6;
+            double Scale(double padding) => Math.Max(Math.Min(padding, least), padding * grid.PaddingScale);
             ComputedStyle style = IsCell(cell) ? cell.Node.Style : ComputedStyle.Default;
             double spacing = grid.Spacing / 2;
-            double start = PaddingBefore(grid, style) ?? (grid.VerticalBorder(cell.Column, cell.Row).IsVisible ? besideBorder : 0);
+            double start = Scale(PaddingBefore(grid, style) ?? (grid.VerticalBorder(cell.Column, cell.Row).IsVisible ? besideBorder : 0));
             bool hasLineAfter = grid.VerticalBorder(cell.EndColumn, cell.Row).IsVisible;
-            double end = (grid.IsMirrored ? style.PaddingLeft : style.PaddingRight)?.Resolve(0) ?? (hasLineAfter ? besideBorder : 0);
-            if (!hasLineAfter && !grid.IsCssGrid && cell.EndColumn < grid.ColumnCount)
+            double end = Scale((grid.IsMirrored ? style.PaddingLeft : style.PaddingRight)?.Resolve(0) ?? (hasLineAfter ? besideBorder : 0));
+            if (!hasLineAfter && cell.EndColumn < grid.ColumnCount)
             {
-                double next = grid.CellAt(cell.Row, cell.EndColumn) is GridCell neighbor && IsCell(neighbor) ? PaddingBefore(grid, neighbor.Node.Style) ?? 0 : 0;
-                end = Math.Max(end, CharacterWidth(cell.Node.Style) - next - 2 * spacing);
+                GridCell? neighbor = grid.CellAt(cell.Row, cell.EndColumn);
+                double next = neighbor != null && IsCell(neighbor) ? Scale(PaddingBefore(grid, neighbor.Node.Style) ?? 0) : 0;
+                double missing = CharacterWidth(cell.Node.Style) * Math.Max(leastBlank, grid.PaddingScale) - next - 2 * spacing;
+                if (grid.IsCssGrid) missing = neighbor == null ? 0 : missing - RoomBetween(cell.Node.Children[0], neighbor.Node.Children[0], grid.IsMirrored);
+                end = Math.Max(end, missing);
             }
             double vertical = cell.Node.Name == "ph-td" ? 0 : 1;
             return new Thickness(
@@ -295,22 +422,36 @@ namespace PrintHTML.Core.Rendering
                 (style.PaddingBottom?.Resolve(0) ?? vertical) + spacing);
         }
 
+        /// <summary>The empty room between the texts of two items in "display: grid"; there is always enough when they cannot merge.</summary>
+        private double RoomBetween(HtmlNode item, HtmlNode next, bool mirrored)
+        {
+            if (!MayMerge(item, next)) return double.PositiveInfinity;
+            Thickness before = item.IsText ? default : SideInsets(item), after = next.IsText ? default : SideInsets(next);
+            return mirrored ? before.Left + after.Right : before.Right + after.Left;
+        }
+
         private static double? PaddingBefore(TableGrid grid, ComputedStyle style) => (grid.IsMirrored ? style.PaddingRight : style.PaddingLeft)?.Resolve(0);
 
         // ---------------------------------------------------------------- pictures and codes
 
         private ColumnSize MeasureObject(HtmlNode node)
         {
-            Size size;
-            if (node.Name == "img")
-            {
-                BitmapSource? bitmap = _resources.GetImage(node["src"], out string? error);
-                if (bitmap == null) return new ColumnSize(0, MeasureText("[" + error + "]", node.Style));
-                size = ImageSize(node, bitmap, bitmap.PixelWidth);
-                if (node.Style.Width.IsPercent || node.Style.MaxWidth.IsPercent) return new ColumnSize(0, size.Width);
-            }
-            else size = CodeSize(node, _context.ContentWidth);
-            return new ColumnSize(size.Width, size.Width);
+            if (node.Name == "img" && _resources.GetImage(node["src"], out string? error) == null)
+                return new ColumnSize(0, MeasureText("[" + error + "]", node.Style));
+
+            // What percentages refer to is not known yet. Such a picture can get smaller, and would like to have its natural size.
+            bool shrinks = node.Style.Width.IsPercent || node.Style.MaxWidth.IsPercent;
+            double width = node.Style.Width.IsPercent && node.Name == "img"
+                ? Math.Min(_context.ContentWidth, _resources.GetImage(node["src"], out _)!.PixelWidth)
+                : ObjectSize(node, _context.ContentWidth).Width;
+            return new ColumnSize(shrinks ? 0 : width, width);
+        }
+
+        private Size ObjectSize(HtmlNode node, double available)
+        {
+            if (node.Name != "img") return CodeSize(node, available);
+            BitmapSource? bitmap = _resources.GetImage(node["src"], out _);
+            return bitmap == null ? new Size(0, LineHeight(node.Style)) : ImageSize(node, bitmap, available);
         }
 
         /// <summary>
@@ -376,6 +517,12 @@ namespace PrintHTML.Core.Rendering
                 EndWord();
                 if (keep) _space += width;
                 else if (_space == 0 && _width > 0) _space = width;
+            }
+
+            /// <summary>A distance without a blank, for example the padding of an inline element.</summary>
+            public void AddGap(double width)
+            {
+                if (width > 0) AddBox(new ColumnSize(width, width));
             }
 
             public void AddBox(ColumnSize size)

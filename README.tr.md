@@ -9,7 +9,7 @@ Fişi HTML ile veya birkaç kısa etiketle yazın, verinizle doldurun, istediği
 
 ![Basılmış fişler](https://raw.githubusercontent.com/BeratARPA/HTML-Thermal-Printer/master/Images/receipts.png)
 
-- **PrintHTML.Core**, tek bir bağımlılığı olan küçük bir .NET kütüphanesidir. Windows sürücüsüyle basar veya ESC/POS komutları gönderir; ağdaki yazıcılara da basar.
+- **PrintHTML.Core**, tek bir bağımlılığı olan küçük bir .NET kütüphanesidir. Windows sürücüsüyle basar veya ESC/POS komutları gönderir; ağdaki yazıcılardan da basar.
 - **PrintHTML**, bunun üzerine kurulu küçük bir Windows uygulamasıdır: canlı önizlemeli tasarım ekranı, komut satırı ve web sayfaları için yazdırma servisi.
 
 ## Hızlı başlangıç
@@ -87,7 +87,7 @@ Satır başındaki etiket, satırın nasıl basılacağını söyler. Geri kalan
 | `<BEEP:2>` `<FEED:3>` | İki kez öter, üç satır ilerletir. |
 | `<RAW:1B 70 00 19 FA>` | Yazıcıya bayt gönderir; yazıcının yapabildiği diğer her şey için. |
 
-Ölçüler (`w`, `h`) CSS pikselidir. 80 mm kağıt yaklaşık 270, 58 mm kağıt yaklaşık 180 piksel genişliğindedir. Kodlar ve resimler hiçbir zaman kağıttan geniş olmaz.
+Ölçüler (`w`, `h`) CSS pikselidir. 80 mm kağıt yaklaşık 270, 58 mm kağıt yaklaşık 180 piksel genişliğindedir. Kodlar ve resimler hiçbir zaman kağıttan geniş olmaz, resimlerin en-boy oranı korunur.
 
 **HTML ve CSS:** başlıklar, paragraflar, listeler, resimler, `colspan` ve `rowspan` kullanan tablolar; sınıfları, seçicileri, değişkenleri ve `@media print` kurallarıyla `<style>`. Kenarlıklar, boşluklar, `flex`, `grid`, `float` ve sağdan sola yazı da çalışır. Bir öğenin içindeki kodun kapanış etiketi olmalıdır: `<td><qr w:80>metin</qr></td>`. JavaScript kapsam dışıdır; bu bir tarayıcı değil, yazdırma katmanıdır.
 

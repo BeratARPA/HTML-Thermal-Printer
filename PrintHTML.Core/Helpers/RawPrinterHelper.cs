@@ -68,12 +68,16 @@ namespace PrintHTML.Core.Helpers
         public static IntPtr GetPrinter(string szPrinterName) => StartDocument(szPrinterName, "Document");
 
         /// <summary>Sends bytes to a printer as one print job, whatever kind of driver it has.</summary>
+        /// <exception cref="Win32Exception">Windows refused.</exception>
+        public static void SendBytesToPrinter(string szPrinterName, byte[] pBytes) => SendBytesToPrinter(szPrinterName, pBytes, "Document");
+
+        /// <summary>Sends bytes to a printer as one print job, whatever kind of driver it has.</summary>
         /// <param name="jobName">Name shown in the Windows print queue.</param>
         /// <exception cref="Win32Exception">Windows refused.</exception>
-        public static void SendBytesToPrinter(string szPrinterName, byte[] pBytes, string? jobName = null)
+        public static void SendBytesToPrinter(string szPrinterName, byte[] pBytes, string jobName)
         {
             if (pBytes == null) throw new ArgumentNullException(nameof(pBytes));
-            SendBytesToPrinter(szPrinterName, new[] { pBytes }, jobName ?? "Document");
+            SendBytesToPrinter(szPrinterName, new[] { pBytes }, jobName);
         }
 
         /// <summary>Sends all parts, one after the other, as one print job.</summary>

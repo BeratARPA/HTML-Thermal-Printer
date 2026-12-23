@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Printing;
 using System.Threading;
 using System.Windows.Documents;
+using PrintHTML.Core.Helpers;
 using PrintHTML.Core.Services;
 using Xunit;
 
@@ -100,6 +103,27 @@ namespace PrintHTML.Tests
             Layout layout = Layout.Of("<C>This text is centered and certainly longer than the forty-two characters of a line");
             Assert.True(layout.Lines.Count > 1);
             foreach (string line in layout.Lines) Assert.InRange(layout[line].Left, 0, Layout.PaperWidth);
+        }
+
+        [Fact]
+        public void Programs_for_version_1_still_find_the_methods()
+        {
+            var service = new PrinterService();
+            // This only compiles as long as no method gets another parameter, not even an optional one.
+            Assert.All(new Delegate[]
+            {
+                (Action<string, string, int>)service.DoPrint,
+                (Func<string, string?, int, FlowDocument>)service.GeneratePreview,
+                (Action<int>)service.SetCharactersPerLine,
+                (Action<bool, Action>)AsyncPrintTask.Exec,
+                (Func<string, PrintQueue?>)PrinterInfo.GetPrinter,
+                (Func<string, PrintQueue?>)PrinterInfo.FindPrinterByShareName,
+                (Func<IEnumerable<string>>)PrinterInfo.GetPrinterNames,
+                (Action)PrinterInfo.ResetCache,
+                (Func<string, IntPtr>)RawPrinterHelper.GetPrinter,
+                (Action<string, byte[]>)RawPrinterHelper.SendBytesToPrinter,
+                (Action<IntPtr>)RawPrinterHelper.EndPrinter
+            }, method => Assert.True(method.Method.IsPublic));
         }
 
         [Fact]

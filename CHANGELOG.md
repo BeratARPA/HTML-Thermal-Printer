@@ -30,7 +30,7 @@ The way from the text to the printer was written anew. Receipts and code made fo
 - One wrong detail stopped the whole receipt: a barcode with too few digits, a long text in `<BX>`, a time such as `12:30` in `<J>`, `width="50%"` on a picture, or CSS such as `1.2em` and `bolder`. Now the rest is printed, and a short notice stands in place of a wrong code or picture.
 - On Turkish Windows, tags with a capital I such as `<DIV>` and `<PICTURE>` were not recognised.
 - `A&B Market` lost its `&B`, and entities such as `&nbsp;` and `&#x20BA;` were printed as text.
-- `<font>`, `<table>` and other HTML elements were taken for the line tags `<F>` and `<T>`. Text between `<EB>` and `<DB>` on one line vanished. Lines of plain text were joined.
+- `<font>`, `<table>` and other HTML elements were taken for the line tags `<F>` and `<T>`. Text beside `<EB>` and `<DB>` vanished when the two stood on different lines, and on one line everything became bold. Lines of plain text were joined.
 - `colspan` and empty cells moved the other cells of a table into wrong columns.
 - CSS: a `<style>` rule without a semicolon at its end lost its last letter, an element with two classes got neither, and a class switched off the rules of the element.
 - Every QR code and barcode left a file in the temp folder.
@@ -47,4 +47,4 @@ The way from the text to the printer was written anew. Receipts and code made fo
 - Errors arrive as `PrintException`, with the original error inside.
 - The package needs .NET Framework 4.7.1 or .NET 6 (or later) for Windows. The `netstandard2.0` build, which only worked on Windows anyway, is gone.
 - Gone, because they were internals: the namespaces `PrintHTML.Core.Formatters` and `PrintHTML.Core.HtmlConverter`, `ImageHelper` and `PrinterTools`.
-- What looks different: the digits stand below barcodes (`text:0` hides them), `<J>` columns are as wide as their content, `<BX>` draws a real border, codes are black instead of grey, and the text uses the full width of the paper.
+- What looks different: the digits stand below barcodes (`text:0` hides them), `<J>` columns are as wide as their content, `<BX>` draws a real border, codes are black instead of grey, and the text uses the full width of the paper. Codes and pictures always stand at the left unless `<C>` or `<R>` is in front of them; version 1 centered them after an HTML element such as `<div>`.

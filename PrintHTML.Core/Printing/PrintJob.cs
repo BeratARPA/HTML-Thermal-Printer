@@ -32,8 +32,8 @@ namespace PrintHTML.Core.Printing
 
         /// <param name="charactersPerLine">Used when the options do not say it; 0 = automatic.</param>
         /// <param name="isOldCall">
-        /// The first versions knew no paper width. Their methods use the whole width of office paper, only ask a printer that is named,
-        /// and without one conclude from few characters that the paper is narrow.
+        /// The first versions knew no paper width. Their methods use the whole width of office paper, only use a printer that is named,
+        /// and for a preview without one conclude from few characters that the paper is narrow.
         /// </param>
         public PrintJob(string content, PrintOptions options, int charactersPerLine, bool isOldCall = false)
         {
@@ -70,9 +70,9 @@ namespace PrintHTML.Core.Printing
                 return;
             }
 
-            string name = string.IsNullOrWhiteSpace(_options.PrinterName)
-                ? PrinterInfo.GetDefaultPrinterName() ?? throw new PrintException("There is no default printer.")
-                : _options.PrinterName!;
+            string name = !string.IsNullOrWhiteSpace(_options.PrinterName) ? _options.PrinterName!
+                : _isOldCall ? throw new PrintException("No printer is named.")
+                : PrinterInfo.GetDefaultPrinterName() ?? throw new PrintException("There is no default printer.");
             using (PrintQueue queue = PrinterInfo.GetPrinter(name) ?? throw new PrintException($"Printer '{name}' was not found."))
             {
                 if (_options.Mode == PrintMode.EscPos)

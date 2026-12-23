@@ -65,8 +65,15 @@ namespace PrintHTML.Core.Rendering
             if (_content.TryGetValue(node, out ColumnSize size)) return size;
 
             var line = new Line();
-            if (node.IsText) AddText(line, node);
-            else foreach (HtmlNode child in node.Children) AddNode(line, child);
+            if (node.IsText)
+            {
+                AddText(line, node);
+            }
+            else
+            {
+                line.AddWord(node.Style.TextIndent.Resolve(0));
+                foreach (HtmlNode child in node.Children) AddNode(line, child);
+            }
             line.End();
             return _content[node] = new ColumnSize(line.Min, line.Max);
         }
@@ -306,19 +313,21 @@ namespace PrintHTML.Core.Rendering
             return new ColumnSize(size.Width, size.Width);
         }
 
-        /// <summary>Size of a picture; it never gets wider than the available width and keeps its proportions then.</summary>
+        /// <summary>
+        /// Size of a picture. It always keeps its proportions: width and height name the space it has to fit into. Browsers would distort it,
+        /// but receipts of version 1 have logos with sizes such as w:150 h:150, whatever their shape.
+        /// </summary>
         public static Size ImageSize(HtmlNode node, BitmapSource bitmap, double available)
         {
             ComputedStyle style = node.Style;
-            double width = bitmap.PixelWidth, height = bitmap.PixelHeight, ratio = height / width;
-            bool hasHeight = !style.Height.IsAuto && !style.Height.IsPercent;
-            if (hasHeight) height = style.Height.Resolve(0);
-            if (!style.Width.IsAuto) width = style.Width.Resolve(available);
-            else if (hasHeight) width = height / ratio;
-            if (!hasHeight) height = width * ratio;
+            double scale = double.PositiveInfinity;
+            if (!style.Width.IsAuto) scale = style.Width.Resolve(available) / bitmap.PixelWidth;
+            if (!style.Height.IsAuto && !style.Height.IsPercent) scale = Math.Min(scale, style.Height.Resolve(0) / bitmap.PixelHeight);
+            if (double.IsPositiveInfinity(scale)) scale = 1;
 
             double limit = style.MaxWidth.IsAuto ? available : Math.Min(available, style.MaxWidth.Resolve(available));
-            return width > limit ? new Size(limit, height * limit / width) : new Size(width, height);
+            scale = Math.Min(scale, limit / bitmap.PixelWidth);
+            return new Size(bitmap.PixelWidth * scale, bitmap.PixelHeight * scale);
         }
 
         /// <summary>Size of a QR code or barcode as asked for with w and h, never wider than the available width.</summary>

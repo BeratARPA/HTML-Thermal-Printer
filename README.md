@@ -85,7 +85,7 @@ A tag at the start of a line says how the line prints. Everything else is ordina
 | `<BEEP:2>` `<FEED:3>` | Beeps twice, feeds three lines. |
 | `<RAW:1B 70 00 19 FA>` | Sends bytes to the printer, for everything else it can do. |
 
-Sizes (`w`, `h`) are CSS pixels. 80 mm paper is about 270 wide, 58 mm paper about 180. Codes and pictures never get wider than the paper.
+Sizes (`w`, `h`) are CSS pixels. 80 mm paper is about 270 wide, 58 mm paper about 180. Codes and pictures never get wider than the paper, and pictures keep their proportions.
 
 **HTML and CSS:** headings, paragraphs, lists, pictures, tables with `colspan` and `rowspan`, and `<style>` with classes, selectors, variables and `@media print`. Borders, margins, `flex`, `grid`, `float` and right-to-left text work as well. Inside of elements a code needs a closing tag: `<td><qr w:80>text</qr></td>`. JavaScript is out of scope; this is a printing layer, not a browser.
 

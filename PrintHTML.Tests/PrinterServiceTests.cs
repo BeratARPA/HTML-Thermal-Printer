@@ -44,6 +44,12 @@ namespace PrintHTML.Tests
             Assert.Contains(name, Assert.Throws<PrintException>(() => _service.Print("x", new PrintOptions { PrinterName = name, Mode = mode })).Message);
         }
 
+        [Theory]
+        [InlineData(null)]
+        [InlineData(" ")]
+        public void The_old_method_never_prints_on_a_printer_that_was_not_named(string? printer)
+            => Assert.Equal("No printer is named.", Assert.Throws<PrintException>(() => _service.DoPrint("x", printer!)).Message);
+
         [Fact]
         public void Options_that_cannot_work_are_refused()
         {

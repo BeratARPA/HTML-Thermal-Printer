@@ -26,7 +26,7 @@ ph-root, ph-line, ph-part, ph-box, ph-fill, ph-ascii, ph-feed { display: block }
 head, title, style, script, template, noscript, select, textarea, input, button, iframe, object, embed, svg, math, video, audio,
 canvas, datalist, dialog, param, source, track, meta, link, base, area, [hidden] { display: none }
 li { display: list-item }
-table, ph-table { display: table }
+table, ph-table { display: table; text-indent: 0 }
 caption { display: table-caption; text-align: center }
 thead, tbody, tfoot { display: table-row-group }
 tr, ph-tr { display: table-row }
@@ -403,6 +403,9 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                     break;
 
                 case "text-align": SetTextAlign(style, keyword); break;
+                case "text-indent":
+                    if (TryLength(style, value, out Length indent)) style.TextIndent = indent;
+                    break;
                 case "text-decoration":
                 case "text-decoration-line":
                     bool none = keyword.Contains("none");
@@ -501,6 +504,7 @@ ph-box { border: 1px solid; padding: 2px 6px }";
                     to.FontStyle = from.FontStyle;
                     break;
                 case "text-align": to.TextAlign = from.TextAlign; break;
+                case "text-indent": to.TextIndent = from.TextIndent; break;
                 case "text-transform": to.TextTransform = from.TextTransform; break;
                 case "white-space": to.WhiteSpace = from.WhiteSpace; break;
                 case "list-style": case "list-style-type": to.ListStyle = from.ListStyle; break;

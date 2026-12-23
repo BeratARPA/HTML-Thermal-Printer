@@ -16,7 +16,11 @@ namespace PrintHTML.Core.Services
         /// <summary>Default for the calls that do not name the characters per line.</summary>
         public void SetCharactersPerLine(int charactersPerLine) => _charactersPerLine = charactersPerLine;
 
-        /// <summary>Prints on a Windows printer (or a <c>tcp://</c> printer) and returns when the job has been handed over.</summary>
+        /// <summary>
+        /// Prints on a Windows printer (or a <c>tcp://</c> printer) and returns when the job has been handed over.
+        /// The printer has to be named; only <see cref="Print(string, PrintOptions)"/> knows the default printer.
+        /// </summary>
+        /// <exception cref="PrintException">Printing failed.</exception>
         public void DoPrint(string content, string printerName, int charactersPerLine = 0)
             => Print(CreateSimpleJob(content, printerName, charactersPerLine));
 

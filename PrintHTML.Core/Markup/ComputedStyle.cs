@@ -80,6 +80,7 @@ namespace PrintHTML.Core.Markup
         public FontStyle FontStyle = FontStyles.Normal;
         public Color Color = Colors.Black;
         public TextAlignment TextAlign = TextAlignment.Left;   // as in WPF, "left" is the side where the text starts
+        public Length TextIndent;                              // of the first line
         public bool CenterBlocks;                              // <center> also centers tables and boxes, text-align: center does not
         public FlowDirection Direction = FlowDirection.LeftToRight;
         public double LineHeight = double.NaN;                 // pixels; NaN = decided by the font
@@ -153,6 +154,7 @@ namespace PrintHTML.Core.Markup
                 FontStyle = parent.FontStyle,
                 Color = parent.Color,
                 TextAlign = parent.TextAlign,
+                TextIndent = parent.TextIndent,
                 CenterBlocks = parent.CenterBlocks,
                 Direction = parent.Direction,
                 LineHeight = parent.LineHeight,

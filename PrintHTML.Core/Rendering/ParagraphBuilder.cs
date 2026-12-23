@@ -29,6 +29,7 @@ namespace PrintHTML.Core.Rendering
         private int _column;
         private double _lineHeight = double.NaN;
         private bool _hasObjects;
+        private bool _isFirst = true;
 
         /// <param name="block">Style of the block the text stands in.</param>
         /// <param name="width">Width of the block; wide letters have to be split by hand when they do not fit.</param>
@@ -109,6 +110,8 @@ namespace PrintHTML.Core.Rendering
             var paragraph = new Paragraph { Margin = new Thickness(0), TextAlignment = _block.TextAlign, FlowDirection = _block.Direction };
             SetFont(paragraph, _block, null);
             paragraph.Inlines.AddRange(inlines);
+            if (_isFirst) paragraph.TextIndent = _block.TextIndent.Resolve(_width);
+            _isFirst = false;
             double lineHeight = double.IsNaN(_lineHeight) ? _block.EffectiveLineHeight : _lineHeight;
             if (lineHeight >= 0.1)
             {

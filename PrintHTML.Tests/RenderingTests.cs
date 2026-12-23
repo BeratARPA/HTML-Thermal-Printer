@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Xunit;
 
 namespace PrintHTML.Tests
@@ -341,6 +344,44 @@ namespace PrintHTML.Tests
             Layout layout = Layout.Of("<span style=\"display:inline-block;width:50%\">left</span><span style=\"display:inline-block;width:50%;text-align:right\">right</span>");
             Assert.Single(layout.Lines);
             Near(Paper, layout["right"].Right);
+        }
+
+        [Theory]
+        [InlineData("<picture w:150 h:150>#", 150, 60)]
+        [InlineData("<img width=150 height=150 src=#>", 150, 60)]
+        [InlineData("<picture w:300 h:40>#", 100, 40)]
+        [InlineData("<picture h:40>#", 100, 40)]
+        [InlineData("<picture w:100>#", 100, 40)]
+        [InlineData("<img src=#>", Paper, Paper * .4)] // never wider than the paper
+        [InlineData("<img src=# style=\"width:50%;height:200px\">", Paper / 2, Paper / 5)]
+        [InlineData("<img src=# style=\"max-width:100px;height:100px\">", 100, 40)]
+        public void Pictures_keep_their_proportions(string markup, double width, double height)
+        {
+            string logo = Sta.Run(() =>
+            {
+                var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(BitmapSource.Create(400, 160, 96, 96, PixelFormats.Gray8, null, new byte[400 * 160], 400)) } };
+                var file = new MemoryStream();
+                encoder.Save(file);
+                return "data:image/png;base64," + Convert.ToBase64String(file.ToArray());
+            });
+
+            Rect picture = Assert.Single(Layout.Of(markup.Replace("#", logo)).Shapes.Skip(1)); // The first one is the paper.
+            Near(width, picture.Width, 0.5);
+            Near(height, picture.Height, 0.5);
+        }
+
+        [Fact]
+        public void Only_the_first_line_is_indented()
+        {
+            Layout layout = Layout.Of("<div style=\"text-indent:30px\">The first line starts further to the right than the others<br>second<p>paragraph</p>third</div>");
+            Near(30, layout["The"].Left);
+            Near(30, layout["paragraph"].Left);
+            Assert.Equal(5, layout.Lines.Count);
+            foreach (int line in new[] { 1, 2, 4 }) Near(0, layout[layout.Lines[line]].Left);
+
+            Near(Paper / 10, Layout.Of("<p style=\"text-indent:10%\">x</p>")["x"].Left);
+            Assert.Single(Layout.Of("<div style=\"float:right\"><p style=\"text-indent:2em\">one two</p></div>").Lines); // There is room for it.
+            Near(0, Layout.Of("<div style=\"text-indent:30px\"><table cellpadding=0 cellspacing=0><tr><td>x</td></tr></table></div>")["x"].Left);
         }
 
         [Fact]

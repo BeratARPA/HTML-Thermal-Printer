@@ -25,7 +25,8 @@ namespace PrintHTML.Core.Printing
         /// <param name="address"><c>tcp://host[:port]</c>, with IPv6 addresses in brackets.</param>
         public NetworkPrinter(string address)
         {
-            if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out Uri? uri) || uri.Host.Length == 0 || uri.PathAndQuery.Trim('/').Length > 0)
+            bool isPortZero = address.TrimEnd(' ', '/').EndsWith(":0", StringComparison.Ordinal); // for .NET Framework that is the same as no port
+            if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out Uri? uri) || uri.Host.Length == 0 || uri.PathAndQuery.Trim('/').Length > 0 || isPortZero)
                 throw new PrintException($"'{address}' is not a printer address. Example: tcp://192.168.1.50:9100");
             _host = uri.DnsSafeHost;
             _port = uri.Port < 0 ? DefaultPort : uri.Port;
@@ -134,10 +135,11 @@ namespace PrintHTML.Core.Printing
                 }
             }) { IsBackground = true };
             connecting.Start();
-            if (!connecting.Join(timeout)) problem = new SocketException((int)SocketError.TimedOut);
-            if (problem == null) return socket;
+            // Taken before the socket is closed, because that gives a thread that is still trying another problem.
+            Exception? reason = connecting.Join(timeout) ? problem : new SocketException((int)SocketError.TimedOut);
+            if (reason == null) return socket;
             socket.Dispose(); // also ends the thread
-            throw new PrintException($"Printer {_name} cannot be reached.", problem);
+            throw new PrintException($"Printer {_name} cannot be reached.", reason);
         }
 
         /// <summary>

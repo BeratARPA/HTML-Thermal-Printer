@@ -113,7 +113,6 @@ namespace PrintHTML.Tests
         [InlineData("tcp://192.168.1.50", "192.168.1.50:9100")]
         [InlineData(" TCP://KITCHEN:9101/ ", "kitchen:9101")]
         [InlineData("tcp://[fe80::1]", "[fe80::1]:9100")]
-        [InlineData("tcp://192.168.1.50:0", "192.168.1.50:0")] // fails later, but does not print somewhere else
         public void The_port_is_9100_unless_the_address_names_one(string address, string printer)
         {
             Assert.True(NetworkPrinter.IsAddress(address));
@@ -123,6 +122,7 @@ namespace PrintHTML.Tests
         [Theory]
         [InlineData("tcp://")]
         [InlineData("tcp://192.168.1.50:99999")]
+        [InlineData("tcp://192.168.1.50:0")] // must not print somewhere else
         [InlineData("tcp://192.168.1.50/printer")]
         [InlineData("tcp://192.168.1.50?port=9101")]
         [InlineData("tcp://a b")]

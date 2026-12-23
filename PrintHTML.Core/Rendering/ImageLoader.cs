@@ -182,13 +182,14 @@ namespace PrintHTML.Core.Rendering
                 if (Cache.TryGet(server, out _, out problem)) return null;
 
                 // The request runs on a pool thread. On a UI thread it would have to continue on the very thread that waits for it here.
-                Task<HttpResponseMessage> request = Task.Run(() => RequestAsync(address, WebTimeout));
+                Task<(HttpResponseMessage, bool)> request = Task.Run(() => RequestAsync(address, WebTimeout));
                 if (!request.Wait(WebTimeout + TimeSpan.FromSeconds(1))) throw new OperationCanceledException();
-                using HttpResponseMessage response = request.Result;
+                (HttpResponseMessage answer, bool isReusable) = request.Result;
+                using HttpResponseMessage response = answer;
                 if (response.IsSuccessStatusCode)
                 {
                     BitmapSource? image = Decode(response.Content.ReadAsByteArrayAsync().Result, out problem);
-                    reusable = image == null || IsReusable(response);
+                    reusable = image == null || isReusable;
                     return image;
                 }
                 problem = "not loaded (HTTP " + (int)response.StatusCode + ")";
@@ -208,7 +209,7 @@ namespace PrintHTML.Core.Rendering
         /// <summary>
         /// Programs can offer a new picture for every receipt under the same address, for example a payment code, and the next receipt must not
         /// show the old one. So the same rules as in browsers apply: the server tells how long its answer is valid. If it only tells when the
-        /// file was changed, a tenth of the time since then counts.
+        /// file was changed, a tenth of the time since then counts. An address that has moved for good stays where it is.
         /// </summary>
         private static bool IsReusable(HttpResponseMessage response)
         {
@@ -218,19 +219,23 @@ namespace PrintHTML.Core.Rendering
             HttpContentHeaders content = response.Content.Headers;
             TimeSpan valid = rules.MaxAge
                 ?? (content.Contains("Expires") ? (content.Expires ?? now) - now // "Expires: 0" is no date and means: not at all
+                : (int)response.StatusCode is 301 or 308 ? TimeSpan.MaxValue
                 : TimeSpan.FromTicks((now - (content.LastModified ?? now)).Ticks / 10));
             return valid >= ImageCache.Lifetime;
         }
 
-        private static async Task<HttpResponseMessage> RequestAsync(Uri address, TimeSpan timeout)
+        /// <summary>Follows redirects. The picture can only be used again when all of them lead to the same place the next time.</summary>
+        private static async Task<(HttpResponseMessage Response, bool IsReusable)> RequestAsync(Uri address, TimeSpan timeout)
         {
             using var stop = new CancellationTokenSource(timeout);
+            bool isReusable = true;
             for (int redirects = 0; ; redirects++)
             {
                 HttpResponseMessage response = await Client.Value.GetAsync(address, stop.Token).ConfigureAwait(false);
+                isReusable &= IsReusable(response);
                 // The automatic redirection of HttpClient would also follow addresses that are neither http nor https.
                 Uri? next = response.Headers.Location == null ? null : new Uri(address, response.Headers.Location);
-                if ((int)response.StatusCode / 100 != 3 || next == null || !IsWeb(next.AbsoluteUri) || redirects == 10) return response;
+                if ((int)response.StatusCode / 100 != 3 || next == null || !IsWeb(next.AbsoluteUri) || redirects == 10) return (response, isReusable);
                 response.Dispose();
                 address = next;
             }

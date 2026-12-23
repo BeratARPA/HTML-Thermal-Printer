@@ -196,6 +196,26 @@ namespace PrintHTML.Tests
             Assert.Equal(expected, Loaded(new ImageLoader(), server.Url("/payment.png")).PixelWidth);
         }
 
+        /// <summary>The pictures themselves may be used for a year.</summary>
+        [Theory]
+        [InlineData(2, "302 Found", "")]
+        [InlineData(2, "307 Temporary Redirect", "\r\nCache-Control: no-store")]
+        [InlineData(1, "302 Found", "\r\nCache-Control: max-age=86400")]
+        [InlineData(1, "301 Moved Permanently", "")]
+        [InlineData(1, "308 Permanent Redirect", "")]
+        [InlineData(2, "301 Moved Permanently", "\r\nCache-Control: no-cache")]
+        public void A_redirect_that_leads_to_a_new_picture_every_time_is_followed_every_time(int expected, string status, string rules)
+        {
+            int number = 0;
+            using var server = new Server((path, stream) =>
+            {
+                if (path == "/payment.png") Answer(stream, status, new byte[0], "Location: /" + Interlocked.Increment(ref number) + ".png" + rules);
+                else Answer(stream, "200 OK", Png(int.Parse(path.Substring(1, 1)), 5), "Cache-Control: public, max-age=31536000, immutable");
+            });
+            Assert.Equal(1, Loaded(new ImageLoader(), server.Url("/payment.png")).PixelWidth);
+            Assert.Equal(expected, Loaded(new ImageLoader(), server.Url("/payment.png")).PixelWidth);
+        }
+
         [Fact]
         public void Failed_downloads_give_a_reason_and_are_remembered()
         {

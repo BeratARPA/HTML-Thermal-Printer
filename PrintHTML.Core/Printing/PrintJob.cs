@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -26,6 +27,9 @@ namespace PrintHTML.Core.Printing
     {
         /// <summary>Feeds the last line past the tear bar when the paper is not cut.</summary>
         private const int TearOffLines = 5;
+
+        /// <summary>For every Windows printer the lock of the receipt that is being printed.</summary>
+        private static readonly ConcurrentDictionary<string, object> Locks = new ConcurrentDictionary<string, object>();
 
         private readonly string _content;
         private readonly PrintOptions _options;
@@ -208,14 +212,21 @@ namespace PrintHTML.Core.Printing
         {
             DriverPage page = DriverPage.Read(queue);
             Paper paper = Paper.Page(page, RollWidth(page), _options.Dpi > 0 ? _options.Dpi : page.Dpi);
-            PrintThroughDriver(paper, commands => SendCommands(queue, commands), document => PrintDocument(queue, document, paper));
+            PrintThroughDriver(queue.FullName, paper, commands => SendCommands(queue, commands), document => PrintDocument(queue, document, paper));
         }
 
-        /// <summary>A driver takes only pages, so the commands around them are print jobs of their own.</summary>
-        internal void PrintThroughDriver(Paper paper, Action<IEnumerable<byte[]>> sendCommands, Action<FlowDocument> printDocument)
+        /// <summary>
+        /// A driver takes only pages, so the commands around them are print jobs of their own. Those of another receipt must not get between them:
+        /// a window prints on its own thread, also while the worker is printing.
+        /// </summary>
+        internal void PrintThroughDriver(string printer, Paper paper, Action<IEnumerable<byte[]>> sendCommands, Action<FlowDocument> printDocument)
         {
             IReadOnlyList<ReceiptSegment> segments = Render(paper);
+            lock (Locks.GetOrAdd(printer, _ => new object())) PrintCopies(segments, sendCommands, printDocument);
+        }
 
+        private void PrintCopies(IReadOnlyList<ReceiptSegment> segments, Action<IEnumerable<byte[]>> sendCommands, Action<FlowDocument> printDocument)
+        {
             // Commands wait until paper has to be printed, so that neighbours travel in one job.
             List<byte[]> commands = TakeDrawerCommands(segments);
             void SendWaiting()
@@ -248,7 +259,8 @@ namespace PrintHTML.Core.Printing
         {
             document.PagePadding = paper.Margin;
             document.ColumnWidth = double.PositiveInfinity;
-            DocumentPaginator paginator = ((IDocumentPaginatorSource)document).DocumentPaginator;
+            var paginator = (DynamicDocumentPaginator)((IDocumentPaginatorSource)document).DocumentPaginator;
+            paginator.IsBackgroundPaginationEnabled = false; // it goes on after a failed print, and WPF crashes when the program ends meanwhile
             paginator.PageSize = new Size(paper.Width, paper.Height);
             try
             {

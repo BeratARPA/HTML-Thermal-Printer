@@ -1,0 +1,44 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - run: dotnet build -c Release
+
+      # .NET Framework and modern .NET
+      - run: dotnet test -c Release --no-build
+
+      - run: dotnet pack PrintHTML.Core -c Release --no-build -o artifacts/package
+
+      # Ready to be attached to a release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Html-Thermal-Printer
+          path: |
+            PrintHTML/bin/Release/net471
+            !**/*.pdb
+            !**/*.xml
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PrintHTML.Core
+          path: artifacts/package
+          if-no-files-found: error

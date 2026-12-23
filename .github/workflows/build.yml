@@ -25,7 +25,7 @@ jobs:
       # .NET Framework and modern .NET
       - run: dotnet test -c Release --no-build
 
-      # The finished program on a real Windows: every sample as a picture, then receipts through the printer spooler and the print service
+      # The finished program on a real Windows: every sample as a picture, then receipts through the printer spooler and the print service, and the window
       - name: Try the program
         run: |
           $app = Resolve-Path PrintHTML/bin/Release/net471/PrintHTML.exe
@@ -67,6 +67,16 @@ jobs:
           Wait-Until { Test-Connection localhost -TcpPort 9123 -Quiet } 'the print service'
           Invoke-RestMethod http://localhost:9123/print -Method Post -ContentType application/json -Body '{"content":"Hello {{name}}","data":{"name":"World"}}'
           Wait-Until { (Test-Path $raw) -and -not (Get-PrintJob -PrinterName Kitchen) } 'the receipt of the service'
+
+          # Starting the program once more opens the window of the one that runs the service
+          PrintHTML
+          Wait-Until { $service.Refresh(); $service.MainWindowHandle -ne 0 } 'the window'
+          Start-Sleep 5
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [Windows.Forms.SystemInformation]::VirtualScreen
+          $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+          $picture.Save("$out\window.png")
           $service | Stop-Process
 
       - uses: actions/upload-artifact@v7

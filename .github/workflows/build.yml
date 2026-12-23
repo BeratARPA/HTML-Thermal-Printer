@@ -141,7 +141,7 @@ jobs:
             $root = [Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle)
             $place = $root.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern)
             $place.Move(0, 0)
-            $place.Resize(1134, 727)
+            $place.Resize(1214, 747)
             [Windows.Forms.Application]::DoEvents()
             Start-Sleep 4
             $frame = [Frame]::Of($window.MainWindowHandle)

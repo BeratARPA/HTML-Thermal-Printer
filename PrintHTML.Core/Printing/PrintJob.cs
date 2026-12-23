@@ -29,7 +29,7 @@ namespace PrintHTML.Core.Printing
         private const int TearOffLines = 5;
 
         /// <summary>For every Windows printer the lock of the receipt that is being printed.</summary>
-        private static readonly ConcurrentDictionary<string, object> Locks = new ConcurrentDictionary<string, object>();
+        private static readonly ConcurrentDictionary<string, object> Locks = new ConcurrentDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
         private readonly string _content;
         private readonly PrintOptions _options;
@@ -222,8 +222,10 @@ namespace PrintHTML.Core.Printing
         internal void PrintThroughDriver(string printer, Paper paper, Action<IEnumerable<byte[]>> sendCommands, Action<FlowDocument> printDocument)
         {
             IReadOnlyList<ReceiptSegment> segments = Render(paper);
-            lock (Locks.GetOrAdd(printer, _ => new object())) PrintCopies(segments, sendCommands, printDocument);
+            lock (LockOf(printer)) PrintCopies(segments, sendCommands, printDocument);
         }
+
+        private static object LockOf(string printer) => Locks.GetOrAdd(printer, _ => new object());
 
         private void PrintCopies(IReadOnlyList<ReceiptSegment> segments, Action<IEnumerable<byte[]>> sendCommands, Action<FlowDocument> printDocument)
         {
@@ -253,7 +255,9 @@ namespace PrintHTML.Core.Printing
         }
 
         private void SendCommands(PrintQueue queue, IEnumerable<byte[]> commands)
-            => RawPrinterHelper.SendBytesToPrinter(queue.FullName, commands, _options.JobName!);
+        {
+            lock (LockOf(queue.FullName)) RawPrinterHelper.SendBytesToPrinter(queue.FullName, commands, _options.JobName!);
+        }
 
         private void PrintDocument(PrintQueue queue, FlowDocument document, Paper paper)
         {

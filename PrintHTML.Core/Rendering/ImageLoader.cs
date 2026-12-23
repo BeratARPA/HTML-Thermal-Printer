@@ -209,7 +209,7 @@ namespace PrintHTML.Core.Rendering
         /// <summary>
         /// Programs can offer a new picture for every receipt under the same address, for example a payment code, and the next receipt must not
         /// show the old one. So the same rules as in browsers apply: the server tells how long its answer is valid. If it only tells when the
-        /// file was changed, a tenth of the time since then counts. An address that has moved for good stays where it is.
+        /// file was changed, a tenth of the time since then counts. A redirect without rules counts once, unless the address has moved for good.
         /// </summary>
         private static bool IsReusable(HttpResponseMessage response)
         {
@@ -220,6 +220,7 @@ namespace PrintHTML.Core.Rendering
             TimeSpan valid = rules.MaxAge
                 ?? (content.Contains("Expires") ? (content.Expires ?? now) - now // "Expires: 0" is no date and means: not at all
                 : (int)response.StatusCode is 301 or 308 ? TimeSpan.MaxValue
+                : !response.IsSuccessStatusCode ? TimeSpan.Zero
                 : TimeSpan.FromTicks((now - (content.LastModified ?? now)).Ticks / 10));
             return valid >= ImageCache.Lifetime;
         }

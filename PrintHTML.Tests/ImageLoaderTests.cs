@@ -199,6 +199,7 @@ namespace PrintHTML.Tests
         /// <summary>The pictures themselves may be used for a year.</summary>
         [Theory]
         [InlineData(2, "302 Found", "")]
+        [InlineData(2, "302 Found", "\r\nLast-Modified: Wed, 21 Oct 2015 07:28:00 GMT")]
         [InlineData(2, "307 Temporary Redirect", "\r\nCache-Control: no-store")]
         [InlineData(1, "302 Found", "\r\nCache-Control: max-age=86400")]
         [InlineData(1, "301 Moved Permanently", "")]

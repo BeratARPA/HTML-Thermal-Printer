@@ -1,7 +1,9 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Documents;
+using System.Windows.Threading;
 using PrintHTML.Core.Printing;
 
 namespace PrintHTML.Core.Services
@@ -12,6 +14,9 @@ namespace PrintHTML.Core.Services
     public class PrinterService
     {
         private volatile int _charactersPerLine;
+
+        /// <summary>Has to run before WPF is used, see <see cref="StaWorker"/>.</summary>
+        static PrinterService() => RuntimeHelpers.RunClassConstructor(typeof(StaWorker).TypeHandle);
 
         /// <summary>Default for the calls that do not name the characters per line.</summary>
         public void SetCharactersPerLine(int charactersPerLine) => _charactersPerLine = charactersPerLine;
@@ -36,15 +41,20 @@ namespace PrintHTML.Core.Services
         public void Print(string content, PrintOptions? options = null) => Print(CreateJob(content, options));
 
         /// <summary>
-        /// Prints on a background thread. Jobs are printed one after the other, in the order of the calls. Options and data are read at once,
-        /// so they may be changed after the call. A job can be cancelled until it starts. Wait for the task before the program ends.
+        /// Prints on a background thread. The jobs of a printer are printed one after the other, in the order of the calls. Options and data
+        /// are read at once, so they may be changed after the call. A job can be cancelled until it starts. Wait for the task before the program ends.
         /// </summary>
         /// <exception cref="PrintException">Printing failed.</exception>
         /// <exception cref="OperationCanceledException">The job was cancelled before it started.</exception>
         public async Task PrintAsync(string content, PrintOptions? options = null, CancellationToken cancellationToken = default)
         {
             PrintJob job = CreateJob(content, options);
-            await StaWorker.RunAsync(() => Execute(job), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            // Called by a job that waits for the result, this one must not queue up behind it.
+            Task sending = StaWorker.IsHere
+                ? Start(job, cancellationToken)
+                : await StaWorker.RunAsync(() => Start(job, cancellationToken), cancellationToken).ConfigureAwait(false);
+            await sending.ConfigureAwait(false);
         }
 
         /// <summary>
@@ -62,7 +72,8 @@ namespace PrintHTML.Core.Services
         public async Task<FlowDocument> CreatePreviewAsync(string content, PrintOptions? options = null)
         {
             PrintJob job = CreateJob(content, options);
-            await Task.Run(() => Guard("The preview cannot be created", () => { job.Prepare(); return true; }));
+            // LongRunning is a thread of its own, which Prepare can clean up.
+            await Task.Factory.StartNew(() => Prepare(job), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             return CreatePreview(job); // back on the UI thread, because only the thread that creates a document can show it
         }
 
@@ -82,9 +93,22 @@ namespace PrintHTML.Core.Services
             return StaWorker.Run(() => Guard("The commands cannot be created", job.ToEscPos));
         }
 
-        private static void Print(PrintJob job) => StaWorker.Run(() => Execute(job));
+        private static void Print(PrintJob job) => StaWorker.Run(() => Start(job, CancellationToken.None)).GetAwaiter().GetResult();
 
-        private static bool Execute(PrintJob job) => Guard("Printing failed", () => { job.Print(); return true; });
+        private static Task Start(PrintJob job, CancellationToken cancellationToken) => Guard("Printing failed", () => job.Print(cancellationToken));
+
+        private static void Prepare(PrintJob job)
+        {
+            try
+            {
+                Guard("The preview cannot be created", () => { job.Prepare(); return true; });
+            }
+            finally
+            {
+                // Every thread that loads a picture gets a hidden window from WPF, and Windows can only hold a limited number of them.
+                Dispatcher.FromThread(Thread.CurrentThread)?.InvokeShutdown();
+            }
+        }
 
         private static FlowDocument CreatePreview(PrintJob job) => Guard("The preview cannot be created", job.ToPreview);
 

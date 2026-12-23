@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Tasks;
 using PrintHTML.Core.Helpers;
 using PrintHTML.Core.Services;
 
@@ -17,6 +19,9 @@ namespace PrintHTML.Core.Printing
         private const int SendTimeout = 15000;
         private const int AnswerTimeout = 1000;
         private const int ChunkSize = 8192;
+
+        /// <summary>For every printer a task that ends with its last job and never fails.</summary>
+        private static readonly Dictionary<string, Task> Lines = new Dictionary<string, Task>();
 
         private readonly string _host;
         private readonly int _port;
@@ -37,6 +42,32 @@ namespace PrintHTML.Core.Printing
 
         public static bool IsAddress(string? printerName)
             => printerName != null && printerName.TrimStart().StartsWith("tcp://", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Sends the parts in the background, after all earlier jobs of the same printer. A printer that is switched off costs many seconds,
+        /// and the others must not wait for it. The token cancels the job as long as nothing has been sent.
+        /// </summary>
+        public Task SendAsync(IEnumerable<byte[]> parts, CancellationToken cancellationToken)
+        {
+            lock (Lines)
+            {
+                Task earlier = Lines.TryGetValue(_name, out Task? line) ? line : Task.CompletedTask;
+                // LongRunning is a thread of its own, because the thread pool can be busy.
+                Task job = earlier.ContinueWith(_ => Send(parts), cancellationToken, TaskContinuationOptions.LongRunning, TaskScheduler.Default);
+                // A cancelled job ends at once, but the next one still waits for those before it. An error is only for the one who prints.
+                Lines[_name] = Task.WhenAll(earlier, job).ContinueWith(both => both.Exception, CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                return job;
+            }
+        }
+
+        /// <summary>Waits until everything is sent, for a program that ends.</summary>
+        public static void WaitForAll(TimeSpan timeout)
+        {
+            Task[] lines;
+            lock (Lines) lines = Lines.Values.ToArray();
+            Task.WaitAll(lines, timeout);
+        }
 
         /// <summary>Sends all parts, one after the other, over one connection.</summary>
         public void Send(IEnumerable<byte[]> parts)

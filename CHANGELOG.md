@@ -12,7 +12,7 @@ The way from the text to the printer was written anew. Receipts and code made fo
 - **Much more HTML and CSS:** a real cascade with selectors and variables, flex and grid, borders, `colspan` and `rowspan`, lists, right-to-left text.
 - **Sharp codes:** QR codes and barcodes are drawn on whole printer dots, so that scanners read them on 58 and 80 mm paper.
 - `PrintOptions` for paper width, copies, cut, cash drawer, resolution, language, font and more.
-- `Print`, `PrintAsync`, `CreatePreview`, `CreatePreviewAsync`, `RenderPng` and `RenderEscPos`. Printing works from every thread; jobs keep their order.
+- `Print`, `PrintAsync`, `CreatePreview`, `CreatePreviewAsync`, `RenderPng` and `RenderEscPos`. Printing works from every thread. The jobs of a printer keep their order, and a network printer that is switched off does not hold up the others.
 - `PrinterInfo.GetStatus` tells whether a printer is ready, out of paper, open or switched off.
 - Images can also be `data:` URIs, and `PrintOptions.AllowedImages` restricts where they come from when you do not trust the content.
 

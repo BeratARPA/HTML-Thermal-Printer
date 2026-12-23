@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -190,6 +191,54 @@ namespace PrintHTML.Tests
                 Assert.Equal(0, printer.WaitingJobs);
 
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _service.PrintAsync("no", options, cancellation.Token));
+            }
+        }
+
+        [Fact]
+        public async Task A_printer_that_does_not_answer_only_stops_its_own_jobs()
+        {
+            var silent = new TcpListener(IPAddress.Loopback, 0);
+            silent.Start(); // takes connections, but reads nothing and never closes them
+            using (var printer = new FakePrinter())
+            using (var cancellation = new CancellationTokenSource())
+            {
+                string kitchen = "tcp://" + silent.LocalEndpoint;
+                Task first = _service.PrintAsync(string.Join("\n", Enumerable.Repeat("a long order", 200)), new PrintOptions { PrinterName = kitchen, Copies = 1000 });
+                Task cancelled = _service.PrintAsync("x", new PrintOptions { PrinterName = kitchen }, cancellation.Token);
+                Task last = _service.PrintAsync("<BEEP:4>", new PrintOptions { PrinterName = kitchen });
+
+                await _service.PrintAsync("<BEEP:2>", new PrintOptions { PrinterName = printer.Address });
+                await _service.PrintAsync("<BEEP:3>", new PrintOptions { PrinterName = printer.Address });
+                Assert.NotEmpty(_service.RenderEscPos("x"));
+                Assert.Equal(new[] { "init", "beep 2" }, new EscPosReader(printer.NextJob()).Commands);
+                Assert.Equal(new[] { "init", "beep 3" }, new EscPosReader(printer.NextJob()).Commands);
+
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+                Assert.False(first.IsCompleted);
+
+                using (await silent.AcceptSocketAsync()) Assert.False(silent.Pending()); // the last job waits until the first one has failed
+                await Assert.ThrowsAsync<PrintException>(() => first);
+                using (Socket connection = await silent.AcceptSocketAsync())
+                using (var received = new MemoryStream())
+                {
+                    var buffer = new byte[100];
+                    for (int count; (count = connection.Receive(buffer)) > 0;) received.Write(buffer, 0, count);
+                    Assert.Equal(new[] { "init", "beep 4" }, new EscPosReader(received.ToArray()).Commands);
+                }
+                await last;
+            }
+            silent.Stop();
+        }
+
+        [Fact]
+        public async Task A_job_may_print_and_wait_for_it()
+        {
+            using (var printer = new FakePrinter())
+            {
+                Task job = AsyncPrintTask.RunAsync(() => _service.PrintAsync("<BEEP:4>", new PrintOptions { PrinterName = printer.Address }).Wait());
+                Assert.Same(job, await Task.WhenAny(job, Task.Delay(TimeSpan.FromSeconds(20))));
+                Assert.Equal(new[] { "init", "beep 4" }, new EscPosReader(printer.NextJob()).Commands);
             }
         }
 

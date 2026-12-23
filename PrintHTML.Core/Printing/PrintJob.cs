@@ -4,6 +4,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Printing;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Documents.Serialization;
@@ -61,13 +63,13 @@ namespace PrintHTML.Core.Printing
         /// <summary>Resolution for everything that is drawn here and not by a driver.</summary>
         private double Dpi => _options.Dpi > 0 ? _options.Dpi : Paper.DefaultDpi;
 
-        public void Print()
+        /// <summary>Prints. What goes over the network is sent in the background, and the task ends when the printer has it.</summary>
+        public Task Print(CancellationToken cancellationToken)
         {
             if (NetworkPrinter.IsAddress(_options.PrinterName))
             {
                 var printer = new NetworkPrinter(_options.PrinterName!);
-                printer.Send(ToEscPos(RollPaper(null), _options.Copies));
-                return;
+                return printer.SendAsync(ToEscPos(RollPaper(null), _options.Copies), cancellationToken);
             }
 
             string name = !string.IsNullOrWhiteSpace(_options.PrinterName) ? _options.PrinterName!
@@ -82,6 +84,7 @@ namespace PrintHTML.Core.Printing
                 }
                 else PrintThroughDriver(queue);
             }
+            return Task.CompletedTask;
         }
 
         /// <summary>One copy as ESC/POS commands.</summary>
@@ -259,7 +262,16 @@ namespace PrintHTML.Core.Printing
             Exception? cancelled = null;
             XpsDocumentWriter writer = PrintQueue.CreateXpsDocumentWriter(queue);
             writer.WritingCancelled += (sender, e) => cancelled = e.Error ?? new OperationCanceledException();
-            writer.Write(paginator);
+            try
+            {
+                writer.Write(paginator);
+            }
+            finally
+            {
+                // WPF remembers pictures it has laid out until the next layout pass. Without a window there is none,
+                // and the whole receipt would stay in memory.
+                new UIElement().UpdateLayout();
+            }
             if (cancelled != null) throw new PrintException("Windows cancelled the print job.", cancelled);
         }
 

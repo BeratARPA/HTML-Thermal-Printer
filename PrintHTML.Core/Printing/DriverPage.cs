@@ -49,7 +49,7 @@ namespace PrintHTML.Core.Printing
         {
             string name = (printerName ?? "").Trim();
             if (NetworkPrinter.IsAddress(name) || name.Length > MaxNameLength) return null;
-            if (Known.TryGetValue(name, out (int Time, DriverPage? Page) known) && unchecked(Environment.TickCount - known.Time) < MemoryTime) return known.Page;
+            if (Known.TryGetValue(name, out (int Time, DriverPage? Page) known) && unchecked((uint)(Environment.TickCount - known.Time)) < MemoryTime) return known.Page;
 
             DriverPage? page = null;
             try

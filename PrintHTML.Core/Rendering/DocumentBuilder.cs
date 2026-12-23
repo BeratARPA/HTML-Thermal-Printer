@@ -178,6 +178,7 @@ namespace PrintHTML.Core.Rendering
             Paragraph? paragraph = TakeText(flow);
             if (flow.Floats.Count > 0) AddFloatRow(flow, paragraph, new List<HtmlNode>());
             else if (paragraph != null) AddTo(flow, paragraph);
+            if (_cutPending && flow.CanCut) Cut(flow); // from a box in this line
         }
 
         private void AddTo(Flow flow, Block block)
@@ -1111,7 +1112,7 @@ namespace PrintHTML.Core.Rendering
             switch (node.Name)
             {
                 case "ph-cut":
-                    EndParagraph(flow);
+                    if (!flow.IsInlineBox) EndParagraph(flow); // a paragraph that ends in there would be lost
                     RequestCut(flow);
                     return true;
                 case "ph-drawer":

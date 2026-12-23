@@ -561,6 +561,14 @@ namespace PrintHTML.Tests
             Assert.Equal(new[] { "a  b", "c" }, parts.Select(part => part.Text));
         }
 
+        [Theory]
+        [InlineData("<b style='border:1px solid'>a b<CUT></b>\nc")]
+        [InlineData("<div style='display:inline-block'>a<CUT> b</div>\nc")]
+        [InlineData("<div style='display:flex'><b style='border:1px solid'>a b<CUT></b></div>\nc")]
+        [InlineData("<div><b style='float:right'>a b<CUT></b></div>\nc")]
+        public void A_cut_inside_a_framed_text_waits_for_its_end(string markup)
+            => Assert.Equal(new[] { "a b", "c" }, Layout.All(markup).Select(part => part.Text));
+
         [Fact]
         public void The_preview_shows_cuts_as_lines()
         {

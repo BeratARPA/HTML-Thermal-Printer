@@ -578,12 +578,28 @@ namespace PrintHTML.Tests
         {
             var options = new PrintServerOptions { Port = 0, Defaults = { PrinterName = _printer.Address } };
             change?.Invoke(options);
-            var server = new PrintServer(options);
+            PrintServer server = Start(options);
             server.Finished += _finished.Enqueue;
-            server.Start();
             _servers.Add(server);
             if (_servers.Count == 1) _client.BaseAddress = new Uri(server.Address);
             return server;
+        }
+
+        /// <summary>With port 0 the system chooses one that is free for IPv4. Another program can have it for IPv6, so there are more tries.</summary>
+        internal static PrintServer Start(PrintServerOptions options)
+        {
+            for (int tries = 1; ; tries++)
+            {
+                var server = new PrintServer(options);
+                try
+                {
+                    server.Start();
+                    return server;
+                }
+                catch (PrintException) when (options.Port == 0 && tries < 5)
+                {
+                }
+            }
         }
 
         private static int PortOf(PrintServer server) => new Uri(server.Address).Port;

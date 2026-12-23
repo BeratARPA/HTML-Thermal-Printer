@@ -12,11 +12,8 @@ namespace PrintHTML.Tests
         [InlineData("secret")]
         public async Task The_service_of_another_program_is_noticed(string? token)
         {
-            using (var server = new PrintServer(new PrintServerOptions { Port = 0, Token = token }))
-            {
-                server.Start();
+            using (PrintServer server = PrintServerTests.Start(new PrintServerOptions { Port = 0, Token = token }))
                 Assert.True(await ServiceIcon.IsOffered(new System.Uri(server.Address).Port));
-            }
         }
 
         [Fact]

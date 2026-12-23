@@ -154,6 +154,9 @@ namespace PrintHTML.Tests
         [InlineData("<br>Total<R>3", "ph-row[ph-part[br]] ph-row[ph-part['Total'] ph-part['3']]")]
         [InlineData("<C>Shop<br>Street", "ph-line['Shop' br 'Street']")]
         [InlineData("<L>To:<R>Street<br data-soft/>City", "ph-row[ph-part['To:'] ph-part['Street' br 'City']]")] // from a value
+        [InlineData("Tea<R>1</br>Milk<R>2", "ph-row[ph-part['Tea'] ph-part['1']] ph-row[ph-part['Milk'] ph-part['2']]")]
+        [InlineData("<div>Tea<R><b>1</b></br>Milk</div>", "div['Tea' ph-part[b['1']] br 'Milk']")]
+        [InlineData("<div>To<R><p>Street<br>City</p></div>", "div['To' ph-part[p['Street' br 'City']]]")]
         public void A_line_break_starts_a_new_line_of_parts(string markup, string expected) => Assert.Equal(expected, Tree(markup));
 
         [Theory]

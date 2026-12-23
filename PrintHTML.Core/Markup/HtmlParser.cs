@@ -48,13 +48,13 @@ namespace PrintHTML.Core.Markup
         private static readonly HashSet<string> HeadElements = Set("base link meta noscript script style template title");
         private static readonly HashSet<string> Cells = Set("td th caption");
         private static readonly HashSet<string> TableParts = Set("table caption colgroup thead tbody tfoot tr td th");
-        private static readonly Regex LineBreak = new Regex(@"<br\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex LineBreak = new Regex(@"</?br\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         /// <summary>
         /// The author starts a new line with &lt;br&gt;. The line breaks of a value (<see cref="Templates.TemplateValue.Escape"/>) are marked and
         /// stay in their part of the line: "&lt;L&gt;Ship to:&lt;R&gt;{{address}}" puts the whole address at the right.
         /// </summary>
-        private static readonly Regex NewLine = new Regex(@"<br\b(?![^>]*\bdata-soft\b)[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex NewLine = new Regex(@"</?br\b(?![^>]*\bdata-soft\b)[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex Comment = new Regex("<!--(-?>|.*?-->)", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
@@ -503,6 +503,12 @@ namespace PrintHTML.Core.Markup
             if (RightPart > 0) CloseTo(RightPart);
         }
 
+        /// <summary>A line break ends the part at the right, unless it belongs to a block or a table in there: they have lines of their own.</summary>
+        private void BreakRightPart()
+        {
+            if (_open.FindLast(node => !IsFormatting(node.Name))?.Name == "ph-part") CloseRightPart();
+        }
+
         private void AddText(string text)
         {
             HtmlNode node = HtmlNode.CreateText(text);
@@ -565,7 +571,7 @@ namespace PrintHTML.Core.Markup
 
             _pos = pos;
             CloseImplied(node.Name);
-            if (node.Name == "br" && node["data-soft"] == null) CloseRightPart();
+            if (node.Name == "br" && node["data-soft"] == null) BreakRightPart();
             if (RawTextElements.Contains(node.Name))
             {
                 if (!selfClosing) ReadRawText(node);
@@ -688,7 +694,11 @@ namespace PrintHTML.Core.Markup
             string name = ReadName(_text, _pos + 2).ToLowerInvariant();
             SkipPast(">", _pos + 2 + name.Length);
 
-            if (name == "br") Current.Append(new HtmlNode("br"));
+            if (name == "br")
+            {
+                BreakRightPart();
+                Current.Append(new HtmlNode("br"));
+            }
             else CloseElement(name);
         }
 

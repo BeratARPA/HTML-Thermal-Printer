@@ -1,206 +1,109 @@
-﻿using PrintHTML.Core.Formatters;
-using PrintHTML.Core.Helpers;
-using PrintHTML.Core.HtmlConverter;
 using System;
-using System.Linq;
-using System.Printing;
-using System.Text;
-using System.Windows;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Documents;
-using System.Windows.Xps;
+using PrintHTML.Core.Printing;
 
 namespace PrintHTML.Core.Services
 {
+    /// <summary>
+    /// Prints and previews HTML receipts. One instance can be used by many threads, and they need not be STA threads (except for previews).
+    /// </summary>
     public class PrinterService
     {
-        private const double CONSOLAS_WIDTH_RATIO = 0.6; // Consolas karakter genişlik/yükseklik oranı
+        private volatile int _charactersPerLine;
 
-        private int _charactersPerLine;
-        public void SetCharactersPerLine(int charactersPerLine)
+        /// <summary>Default for the calls that do not name the characters per line.</summary>
+        public void SetCharactersPerLine(int charactersPerLine) => _charactersPerLine = charactersPerLine;
+
+        /// <summary>Prints on a Windows printer (or a <c>tcp://</c> printer) and returns when the job has been handed over.</summary>
+        public void DoPrint(string content, string printerName, int charactersPerLine = 0)
+            => Print(CreateSimpleJob(content, printerName, charactersPerLine));
+
+        /// <summary>Creates the preview for a <c>FlowDocumentScrollViewer</c>; it uses the paper of the printer when one is named.</summary>
+        public FlowDocument GeneratePreview(string previewContent, string? printerName = null, int charactersPerLine = 0)
+            => CreatePreview(CreateSimpleJob(previewContent, printerName, charactersPerLine));
+
+        /// <summary>Prints and returns when the job has been handed over to the printer.</summary>
+        /// <exception cref="PrintException">Printing failed.</exception>
+        public void Print(string content, PrintOptions? options = null) => Print(CreateJob(content, options));
+
+        /// <summary>
+        /// Prints on a background thread. Jobs are printed one after the other, in the order of the calls. Options and data are read at once,
+        /// so they may be changed after the call. A job can be cancelled until it starts. Wait for the task before the program ends.
+        /// </summary>
+        /// <exception cref="PrintException">Printing failed.</exception>
+        /// <exception cref="OperationCanceledException">The job was cancelled before it started.</exception>
+        public async Task PrintAsync(string content, PrintOptions? options = null, CancellationToken cancellationToken = default)
         {
-            _charactersPerLine = charactersPerLine;
+            PrintJob job = CreateJob(content, options);
+            await StaWorker.RunAsync(() => Execute(job), cancellationToken).ConfigureAwait(false);
         }
 
-        public void DoPrint(string content, string printerName, int charactersPerLine = 42)
+        /// <summary>
+        /// Creates the preview for a <c>FlowDocumentScrollViewer</c>. Call it on the UI thread.
+        /// It waits for pictures from the web and for the printer driver; <see cref="CreatePreviewAsync"/> does not block the window meanwhile.
+        /// </summary>
+        /// <exception cref="PrintException">The preview cannot be created.</exception>
+        public FlowDocument CreatePreview(string content, PrintOptions? options = null) => CreatePreview(CreateJob(content, options));
+
+        /// <summary>
+        /// Creates the preview for a <c>FlowDocumentScrollViewer</c>. Call it on the UI thread; pictures are loaded and the printer driver is
+        /// asked in the background.
+        /// </summary>
+        /// <exception cref="PrintException">The preview cannot be created.</exception>
+        public async Task<FlowDocument> CreatePreviewAsync(string content, PrintOptions? options = null)
+        {
+            PrintJob job = CreateJob(content, options);
+            await Task.Run(() => Guard("The preview cannot be created", () => { job.Prepare(); return true; }));
+            return CreatePreview(job); // back on the UI thread, because only the thread that creates a document can show it
+        }
+
+        /// <summary>Renders the receipt as a PNG picture.</summary>
+        /// <exception cref="PrintException">The picture cannot be created.</exception>
+        public byte[] RenderPng(string content, PrintOptions? options = null)
+        {
+            PrintJob job = CreateJob(content, options);
+            return StaWorker.Run(() => Guard("The picture cannot be created", job.ToPng));
+        }
+
+        /// <summary>Renders one copy of the receipt as ESC/POS commands, ready to be sent to a printer.</summary>
+        /// <exception cref="PrintException">The commands cannot be created.</exception>
+        public byte[] RenderEscPos(string content, PrintOptions? options = null)
+        {
+            PrintJob job = CreateJob(content, options);
+            return StaWorker.Run(() => Guard("The commands cannot be created", job.ToEscPos));
+        }
+
+        private static void Print(PrintJob job) => StaWorker.Run(() => Execute(job));
+
+        private static bool Execute(PrintJob job) => Guard("Printing failed", () => { job.Print(); return true; });
+
+        private static FlowDocument CreatePreview(PrintJob job) => Guard("The preview cannot be created", job.ToPreview);
+
+        private PrintJob CreateJob(string content, PrintOptions? options)
+        {
+            if (content == null) throw new ArgumentNullException(nameof(content));
+            return Guard("The template cannot be filled", () => new PrintJob(content, options ?? new PrintOptions(), _charactersPerLine));
+        }
+
+        /// <summary>The job for the methods of the first versions.</summary>
+        private PrintJob CreateSimpleJob(string content, string? printerName, int charactersPerLine)
+        {
+            if (content == null) throw new ArgumentNullException(nameof(content));
+            if (charactersPerLine <= 0) charactersPerLine = _charactersPerLine > 0 ? _charactersPerLine : 42;
+            return new PrintJob(content, new PrintOptions { PrinterName = printerName }, charactersPerLine, isOldCall: true);
+        }
+
+        private static T Guard<T>(string failure, Func<T> action)
         {
             try
             {
-                SetCharactersPerLine(charactersPerLine);
-                string[] lines = content.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-
-                var printer = PrinterInfo.GetPrinter(printerName);
-                if (printer == null) throw new Exception($"No printer found: {printerName}");
-
-                var ia = printer.GetPrintCapabilities().PageImageableArea;
-                double printableWidth = ia?.ExtentWidth ?? 280;
-
-                if (HasCashDrawerTag(lines))
-                    OpenCashDrawer(printerName);
-
-                // Dinamik font boyutu hesaplama
-                int fontSize = CalculateFontSize(printableWidth, charactersPerLine);
-
-                var formattedHtml = FormatHtmlContentAsync(lines, fontSize);
-                var xamlContent = ConvertHtmlToXaml(formattedHtml);
-                var flowDocument = CreateFlowDocument(xamlContent);
-
-                PrintDocument(flowDocument, printerName);
+                return action();
             }
-            catch (Exception exception)
+            catch (Exception ex) when (!(ex is PrintException))
             {
-                throw new Exception("Printing failed:\n" + exception.ToString());
-            }
-        }
-
-        private bool HasCashDrawerTag(string[] lines)
-        {
-            // <CASHDRAWER>
-            return lines.Any(l => l.Trim().ToUpper() == "<CASHDRAWER>");
-        }
-
-        private void OpenCashDrawer(string printerName)
-        {
-            byte[] command = new byte[] { 27, 112, 0, 25, 250 };
-            RawPrinterHelper.SendBytesToPrinter(printerName, command);
-        }
-
-        public FlowDocument GeneratePreview(string previewContent, string printerName = null, int charactersPerLine = 42)
-        {
-            try
-            {
-                SetCharactersPerLine(charactersPerLine);
-                var lines = previewContent.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-
-                int fontSize;
-
-                // Eğer yazıcı seçiliyse, aynı hesaplamayı kullan (tutarlılık için)
-                if (!string.IsNullOrEmpty(printerName))
-                {
-                    var printer = PrinterInfo.GetPrinter(printerName);
-                    if (printer != null)
-                    {
-                        var ia = printer.GetPrintCapabilities().PageImageableArea;
-                        double printableWidth = ia?.ExtentWidth ?? 280;
-                        fontSize = CalculateFontSize(printableWidth, charactersPerLine);
-                    }
-                    else
-                    {
-                        fontSize = GetDefaultPreviewFontSize(charactersPerLine);
-                    }
-                }
-                else
-                {
-                    fontSize = GetDefaultPreviewFontSize(charactersPerLine);
-                }
-
-                var formattedHtml = FormatHtmlContentAsync(lines, fontSize);
-                var xamlContent = ConvertHtmlToXaml(formattedHtml);
-                var flowDocument = CreateFlowDocument(xamlContent);
-
-                return flowDocument;
-            }
-            catch (Exception exception)
-            {
-                throw new Exception("Failed to create preview:\n" + exception.ToString());
-            }
-        }
-
-        private string FormatHtmlContentAsync(string[] content, int fontSize)
-        {
-            var htmlBuilder = new StringBuilder();
-
-            // Dinamik font-size kullanımı
-            htmlBuilder.AppendLine($@"<style type='text/css'>
-        html {{ font-family: 'Consolas'; font-size: {fontSize}px; }}
-        div {{ margin: 0; }}
-    </style>");
-
-            var text = new FormattedDocument(content, _charactersPerLine).GetFormattedText();
-            htmlBuilder.Append(text);
-
-            return htmlBuilder.ToString();
-        }
-
-        private int CalculateFontSize(double printableWidth, int charactersPerLine)
-        {
-            // Formül: printableWidth / (charactersPerLine * CONSOLAS_WIDTH_RATIO)
-            // WPF'de 1 birim = 1/96 inch, Consolas monospace font
-            double calculatedSize = printableWidth / (charactersPerLine * CONSOLAS_WIDTH_RATIO);
-
-            int fontSize = (int)Math.Round(calculatedSize);
-
-            // Sınırları uygula - daha geniş aralık
-            return Clamp(fontSize, 6, 20);
-        }
-
-        private static int Clamp(int value, int min, int max)
-        {
-            if (value < min) return min;
-            if (value > max) return max;
-            return value;
-        }
-
-        private int GetDefaultPreviewFontSize(int charactersPerLine)
-        {
-            // Yazıcı bilgisi yokken tahmini değerler
-            // 80mm ≈ 227 WPF units, 58mm ≈ 165 WPF units
-            double estimatedWidth = charactersPerLine >= 40 ? 227 : 165;
-            return CalculateFontSize(estimatedWidth, charactersPerLine);
-        }
-
-        private string ConvertHtmlToXaml(string html)
-        {
-            return HtmlToXamlConverter.ConvertHtmlToXaml(html, false);
-        }
-
-        private FlowDocument CreateFlowDocument(string xamlContent)
-        {
-            return PrinterTools.XamlToFlowDocument(xamlContent);
-        }
-
-        private void PrintDocument(FlowDocument document, string printerName)
-        {
-            var printer = PrinterInfo.GetPrinter(printerName);
-            if (printer == null)
-                throw new Exception($"No printer found: {printerName}");
-
-            // Mevcut yazdırma metodunuzu burada kullanın
-            PrintFlowDocument(printer, document);
-        }
-
-        private void PrintFlowDocument(PrintQueue printer, FlowDocument document)
-        {
-            try
-            {
-                // get information about the dimensions of the seleted printer+media.
-                XpsDocumentWriter docWriter = PrintQueue.CreateXpsDocumentWriter(printer);
-                PageImageableArea ia = printer.GetPrintCapabilities().PageImageableArea;
-                PrintTicket pt = printer.UserPrintTicket;
-
-                if (docWriter != null && ia != null)
-                {
-                    DocumentPaginator paginator = ((IDocumentPaginatorSource)document).DocumentPaginator;
-
-                    // Change the PageSize and PagePadding for the document to match the CanvasSize for the printer device.
-                    paginator.PageSize = new Size((double)pt.PageMediaSize.Width, (double)pt.PageMediaSize.Height);
-                    Thickness t = new Thickness(3);  // copy.PagePadding;
-                    document.PagePadding = new Thickness(
-                                     Math.Max(ia.OriginWidth, t.Left),
-                                       Math.Max(ia.OriginHeight, t.Top),
-                                       Math.Max((double)pt.PageMediaSize.Width - (ia.OriginWidth + ia.ExtentWidth), t.Right),
-                                       Math.Max((double)pt.PageMediaSize.Height - (ia.OriginHeight + ia.ExtentHeight), t.Bottom));
-
-                    document.ColumnWidth = double.PositiveInfinity;
-                    document.FontFamily = new System.Windows.Media.FontFamily("Consolas");
-                    //copy.PageWidth = 528; // allow the page to be the natural with of the output device
-
-                    // Send content to the printer.
-                    docWriter.Write(paginator);
-                }
-            }
-            catch (Exception exception)
-            {
-                throw new Exception($"Error during printing process:\n" + exception.ToString());
+                throw new PrintException(failure + ": " + ex.Message, ex);
             }
         }
     }

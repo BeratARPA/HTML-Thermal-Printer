@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using PrintHTML.Core.Markup;
+
+namespace PrintHTML.Core.Rendering
+{
+    /// <summary>
+    /// A place that takes blocks one below the other: the paper, a box, a list item or a table cell.
+    /// It joins vertical margins like CSS does. WPF would do that too, but it repeats a margin after every table that follows.
+    /// </summary>
+    internal sealed class Flow
+    {
+        private BlockCollection? _blocks;
+        private double _space; // printed only if something follows
+
+        private Flow(Flow? parent, BlockCollection? blocks, ComputedStyle style, double width, bool canCut, ParagraphBuilder text)
+        {
+            Parent = parent;
+            _blocks = blocks;
+            Style = style;
+            Width = width;
+            CanCut = canCut;
+            Text = text;
+        }
+
+        /// <summary>The paper itself.</summary>
+        public static Flow Paper(BlockCollection blocks, ComputedStyle style, double width, ParagraphBuilder text)
+            => new Flow(null, blocks, style, width, true, text);
+
+        /// <summary>A cell or list item. The paper cannot be cut in the middle of it.</summary>
+        /// <param name="mirrorsMargins">True in tables that start at the right, see <see cref="MirrorsMargins"/>.</param>
+        public static Flow Cell(BlockCollection blocks, ComputedStyle style, double width, ParagraphBuilder text, bool mirrorsMargins = false)
+            => new Flow(null, blocks, style, width, false, text) { MirrorsMargins = mirrorsMargins };
+
+        /// <summary>A block inside another one. Without a box it only brings its own style for the text.</summary>
+        public static Flow Inside(Flow parent, Section? box, ComputedStyle style, double width, ParagraphBuilder text)
+            => new Flow(parent, null, style, width, parent.CanCut, text) { Box = box, MirrorsMargins = box == null && parent.MirrorsMargins };
+
+        public Flow? Parent { get; }
+
+        /// <summary>Style for text that stands directly in this flow.</summary>
+        public ComputedStyle Style { get; }
+
+        public double Width { get; }
+        public bool CanCut { get; }
+
+        /// <summary>True when WPF exchanges the left and right margin of the boxes in here.</summary>
+        public bool MirrorsMargins { get; private set; }
+
+        /// <summary>The paragraph that is being written.</summary>
+        public ParagraphBuilder Text { get; }
+
+        /// <summary>Floating elements that belong to the current line.</summary>
+        public List<HtmlNode> Floats { get; } = new List<HtmlNode>();
+
+        /// <summary>The element with indents, borders, padding and background around this flow, if it needs one.</summary>
+        public Section? Box { get; private set; }
+
+        /// <summary>A dashed or dotted line that closes the box.</summary>
+        public BorderSide BottomRule { get; set; }
+
+        /// <summary>Borders and padding keep the margins of the content inside.</summary>
+        public bool IsClosedAtTop { get; set; }
+
+        public bool IsClosedAtBottom { get; set; }
+
+        /// <summary>True until the first block arrives.</summary>
+        public bool IsEmpty { get; private set; } = true;
+
+        public void Add(Block block)
+        {
+            if (Box != null && _blocks == null)
+            {
+                Parent!.Add(Box);
+                _blocks = Box.Blocks;
+            }
+
+            if (_blocks == null) Parent!.Add(block);
+            else
+            {
+                // No margin at the beginning of the paper or of a cell.
+                if (_space > 0 && (!IsEmpty || IsClosedAtTop)) _blocks.Add(CreateSpace(_space));
+                _space = 0;
+                _blocks.Add(block);
+            }
+            IsEmpty = false;
+        }
+
+        /// <summary>Leaves room before the next block. The larger of two margins counts, not their sum.</summary>
+        public void AddSpace(double height)
+        {
+            bool passOn = Parent != null && (Box == null || (IsEmpty && !IsClosedAtTop));
+            if (passOn) Parent!.AddSpace(height);
+            else _space = Math.Max(_space, height);
+        }
+
+        /// <summary>Ends a block inside another one.</summary>
+        public void Close(double marginBottom)
+        {
+            if (Box != null && !IsEmpty)
+            {
+                if (_space > 0 && IsClosedAtBottom) _blocks!.Add(CreateSpace(_space));
+                else marginBottom = Math.Max(marginBottom, _space);
+            }
+            Parent!.AddSpace(marginBottom);
+        }
+
+        /// <summary>Continues on new paper after a cut.</summary>
+        public void StartOver(BlockCollection? blocks)
+        {
+            _blocks = blocks;
+            _space = 0;
+            IsEmpty = true;
+            if (Box == null) return;
+            Box = new Section
+            {
+                Margin = Box.Margin,
+                BorderThickness = Box.BorderThickness,
+                BorderBrush = Box.BorderBrush,
+                Padding = Box.Padding,
+                Background = Box.Background
+            };
+        }
+
+        public static Block CreateSpace(double height) => new BlockUIContainer(new Border { Height = height }) { Margin = new Thickness(0) };
+    }
+}

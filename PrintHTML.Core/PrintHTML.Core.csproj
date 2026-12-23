@@ -1,58 +1,41 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
-	<PropertyGroup>
-		<TargetFrameworks>netstandard2.0; net471</TargetFrameworks>
-		<UseWPF>true</UseWPF>
-		<UseWindowsForms>true</UseWindowsForms>
-		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-		<Version>1.0.5</Version>
-		<Authors>BeratARPA</Authors>
-		<Company>BeratARPA</Company>
-		<Description>HTML printing solution for thermal printers.</Description>
-		<PackageProjectUrl>https://github.com/BeratARPA/HTML-Thermal-Printer</PackageProjectUrl>
-		<RepositoryUrl>https://github.com/BeratARPA/HTML-Thermal-Printer</RepositoryUrl>
-		<PackageTags>print,html,thermal,printer</PackageTags>
-		<PackageReleaseNotes>Initial Release</PackageReleaseNotes>
-		<PackageLicenseExpression>MIT</PackageLicenseExpression>
-		<PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-		<Title>BeratARPA.ThermalPrinter.Html</Title>
-		<PackageReadmeFile>README.md</PackageReadmeFile>
-	</PropertyGroup>
+  <PropertyGroup>
+    <!-- net471: Windows 10+ without installing anything. net6.0-windows: every modern .NET (6 and later). -->
+    <TargetFrameworks>net471;net6.0-windows</TargetFrameworks>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <UseWPF>true</UseWPF>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1573;CS1591</NoWarn>
+  </PropertyGroup>
 
-	<ItemGroup>
-	  
-	  <None Include="..\README.md">
-	    <Pack>True</Pack>
-	    <PackagePath>\</PackagePath>
-	  </None>
-	</ItemGroup>
- 
-	<ItemGroup>
-	  <PackageReference Include="Figgle" Version="0.5.1" />
-	  <PackageReference Include="QRCoder" Version="1.7.0" />
-	  <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
-	  <PackageReference Include="ZXing.Net" Version="0.16.11" />
-	</ItemGroup>
+  <PropertyGroup>
+    <PackageId>PrintHTML.Core</PackageId>
+    <Title>BeratARPA.ThermalPrinter.Html</Title>
+    <Description>Lightweight HTML and template printing for thermal receipt printers: preview, Windows drivers, ESC/POS over the network, QR codes, barcodes, cash drawer and paper cut.</Description>
+    <PackageTags>print;html;thermal;printer;receipt;pos;escpos;barcode;qrcode;wpf</PackageTags>
+    <PackageProjectUrl>https://github.com/BeratARPA/HTML-Thermal-Printer</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BeratARPA/HTML-Thermal-Printer</RepositoryUrl>
+    <PackageReleaseNotes>https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/CHANGELOG.md</PackageReleaseNotes>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
 
-	<ItemGroup>
-		<Reference Include="PresentationFramework">
-			<HintPath>..\..\..\..\..\..\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.1\PresentationFramework.dll</HintPath>
-		</Reference>	
-		<Reference Include="ReachFramework">
-			<HintPath>..\..\..\..\..\..\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.1\ReachFramework.dll</HintPath>
-		</Reference>
-		<Reference Include="PresentationCore">
-			<HintPath>..\..\..\..\..\..\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.1\PresentationCore.dll</HintPath>
-		</Reference>
-		<Reference Include="WindowsBase">
-			<HintPath>..\..\..\..\..\..\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.1\WindowsBase.dll</HintPath>
-		</Reference>
-		<Reference Include="System.Printing">
-			<HintPath>..\..\..\..\..\..\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.1\System.Printing.dll</HintPath>
-		</Reference>
-		<Reference Include="System.Xaml">
-			<HintPath>..\..\..\..\..\..\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.1\System.Xaml.dll</HintPath>
-		</Reference>
-	</ItemGroup>	
+  <ItemGroup>
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net471'">
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Printing" />
+    <Reference Include="ReachFramework" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\standard.flf" LogicalName="standard.flf" />
+    <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" Visible="false" />
+    <InternalsVisibleTo Include="PrintHTML.Tests" />
+  </ItemGroup>
 
 </Project>

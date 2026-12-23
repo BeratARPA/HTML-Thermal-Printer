@@ -170,12 +170,28 @@ namespace PrintHTML.Tests
         [Fact]
         public void Images_from_the_web_are_downloaded_once()
         {
-            using var server = new Server((path, stream) => Answer(stream, "200 OK", Png(40, 10)));
+            using var server = new Server((path, stream) => Answer(stream, "200 OK", Png(40, 10), "Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT"));
             BitmapSource first = Loaded(new ImageLoader(), server.Url("/logo.png?v=1"));
             Assert.Equal(40, first.PixelWidth);
             Assert.True(first.IsFrozen);
             Assert.Same(first, Loaded(new ImageLoader(null, ImageSources.Web), server.Url("/logo.png?v=1")));
             Assert.Single(server.Requests);
+        }
+
+        [Theory]
+        [InlineData(1, "Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT")] // servers send this with files
+        [InlineData(2, "Date: Wed, 21 Oct 2015 07:30:00 GMT\r\nLast-Modified: Wed, 21 Oct 2015 07:28:00 GMT")] // a new file
+        [InlineData(1, "Cache-Control: public, max-age=86400")]
+        [InlineData(2, "Content-Type: image/png")]
+        [InlineData(2, "Cache-Control: max-age=5")]
+        [InlineData(2, "Cache-Control: no-store\r\nLast-Modified: Wed, 21 Oct 2015 07:28:00 GMT")]
+        [InlineData(2, "Cache-Control: no-cache, max-age=86400")]
+        public void A_picture_made_for_one_receipt_never_appears_on_the_next_one(int expected, string header)
+        {
+            int number = 0;
+            using var server = new Server((path, stream) => Answer(stream, "200 OK", Png(Interlocked.Increment(ref number), 5), header));
+            Assert.Equal(1, Loaded(new ImageLoader(), server.Url("/payment.png")).PixelWidth);
+            Assert.Equal(expected, Loaded(new ImageLoader(), server.Url("/payment.png")).PixelWidth);
         }
 
         [Fact]

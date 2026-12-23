@@ -17,6 +17,9 @@ namespace PrintHTML.Core.Rendering
         /// <summary>For all images together, 80 MB in memory. A single image must not be larger either, it would only push out the others.</summary>
         public const double MaxPixels = 20e6;
 
+        /// <summary>How long an image is remembered.</summary>
+        public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
+
         private readonly List<Entry> _entries = new List<Entry>(); // in the order of their last use
         private readonly Func<TimeSpan> _clock;
 
@@ -49,7 +52,7 @@ namespace PrintHTML.Core.Rendering
             lock (_entries)
             {
                 _entries.RemoveAll(entry => entry.Key == key);
-                _entries.Add(new Entry(key, image, problem, _clock() + TimeSpan.FromSeconds(image != null ? 300 : 30)));
+                _entries.Add(new Entry(key, image, problem, _clock() + (image != null ? Lifetime : TimeSpan.FromSeconds(30))));
                 while (_entries.Count > MaxCount || _entries.Sum(entry => entry.Pixels) > MaxPixels) _entries.RemoveAt(0);
             }
         }

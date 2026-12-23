@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -121,8 +122,9 @@ namespace PrintHTML.Core.Rendering
             }
 
             if (Cache.TryGet(key, out BitmapSource? image, out problem)) return image;
-            image = data != null ? Decode(data, out problem) : Download(address, out problem);
-            Cache.Add(key, image, problem);
+            bool reusable = true;
+            image = data != null ? Decode(data, out problem) : Download(address, out problem, out reusable);
+            if (reusable) Cache.Add(key, image, problem);
             return image;
         }
 
@@ -168,8 +170,9 @@ namespace PrintHTML.Core.Rendering
         }
 
         /// <summary>Failures are returned here and not thrown, so that they are remembered and the server is not asked again at once.</summary>
-        private BitmapSource? Download(string url, out string? problem)
+        private BitmapSource? Download(string url, out string? problem, out bool reusable)
         {
+            reusable = true;
             string server = "";
             try
             {
@@ -182,7 +185,12 @@ namespace PrintHTML.Core.Rendering
                 Task<HttpResponseMessage> request = Task.Run(() => RequestAsync(address, WebTimeout));
                 if (!request.Wait(WebTimeout + TimeSpan.FromSeconds(1))) throw new OperationCanceledException();
                 using HttpResponseMessage response = request.Result;
-                if (response.IsSuccessStatusCode) return Decode(response.Content.ReadAsByteArrayAsync().Result, out problem);
+                if (response.IsSuccessStatusCode)
+                {
+                    BitmapSource? image = Decode(response.Content.ReadAsByteArrayAsync().Result, out problem);
+                    reusable = image == null || IsReusable(response);
+                    return image;
+                }
                 problem = "not loaded (HTTP " + (int)response.StatusCode + ")";
             }
             catch (Exception ex) when (ex.GetBaseException() is OperationCanceledException)
@@ -195,6 +203,19 @@ namespace PrintHTML.Core.Rendering
                 problem = ex is AggregateException or UriFormatException ? "not loaded" : "not readable";
             }
             return null;
+        }
+
+        /// <summary>
+        /// Programs can offer a new picture for every receipt under the same address, for example a payment code, and the next receipt must not
+        /// show the old one. So the same rules as in browsers apply: the server tells how long its answer is valid. If it only tells when the
+        /// file was changed, a tenth of the time since then counts.
+        /// </summary>
+        private static bool IsReusable(HttpResponseMessage response)
+        {
+            CacheControlHeaderValue rules = response.Headers.CacheControl ?? new CacheControlHeaderValue();
+            if (rules.NoStore || rules.NoCache) return false;
+            TimeSpan? age = (response.Headers.Date ?? DateTimeOffset.UtcNow) - response.Content.Headers.LastModified;
+            return (rules.MaxAge ?? TimeSpan.FromTicks((age?.Ticks ?? 0) / 10)) >= ImageCache.Lifetime;
         }
 
         private static async Task<HttpResponseMessage> RequestAsync(Uri address, TimeSpan timeout)

@@ -1,8 +1,8 @@
 # Changelog
 
-## 2.0.0
+## 2.0.0 (2026-12-24)
 
-The way from the text to the printer was written anew. Receipts and code made for 1.x keep working; see [Upgrading from 1.x](#upgrading-from-1x) for the few differences.
+The way from the text to the printer was written anew. Receipts and code made for 1.x keep working; see [Upgrading from 1.x](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/CHANGELOG.md#upgrading-from-1x) for the few differences.
 
 ### New in the library
 
@@ -48,3 +48,29 @@ The way from the text to the printer was written anew. Receipts and code made fo
 - The package needs .NET Framework 4.7.1 or .NET 6 (or later) for Windows. The `netstandard2.0` build, which only worked on Windows anyway, is gone.
 - Gone, because they were internals: the namespaces `PrintHTML.Core.Formatters` and `PrintHTML.Core.HtmlConverter`, `ImageHelper` and `PrinterTools`.
 - What looks different: the digits stand below barcodes (`text:0` hides them), `<J>` columns are as wide as their content, `<BX>` draws a real border, codes are black instead of grey, and the text uses the full width of the paper. Codes and pictures stand at the left like text unless `<C>`, `<R>` or `text-align` says otherwise; version 1 centered them after an HTML element such as `<div>`.
+
+## 1.0.5 (2025-12-23)
+
+- QR codes, barcodes and pictures: `<QR>`, `<BARCODE>`, `<PICTURE>` and `<img>`.
+
+## 1.0.4 (2025-12-09)
+
+- `<CASHDRAWER>` opens the cash drawer.
+- Several tags on one line.
+- The size of the text follows the width of the paper and the characters per line.
+
+## 1.0.3 (2025-02-16)
+
+- `<BX>` draws a box. The line tags were written anew.
+
+## 1.0.2 (2025-01-11)
+
+- `<ascii>`, and better alignment and widths in HTML tables.
+
+## 1.0.1 (2025-01-06)
+
+- The library is a package of its own, `PrintHTML.Core`.
+
+## 1.0.0 (2025-01-04)
+
+- The first version.

@@ -5,6 +5,7 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  workflow_call: # by release.yml
 
 permissions:
   contents: read
@@ -87,7 +88,7 @@ jobs:
 
       - run: dotnet pack PrintHTML.Core -c Release --no-build -o artifacts/package
 
-      # Ready to be attached to a release
+      # The files of a release
       - uses: actions/upload-artifact@v7
         with:
           name: Html-Thermal-Printer

@@ -1,0 +1,59 @@
+# Publishes master: raise the version in Directory.Build.props, describe it in CHANGELOG.md, then press Actions → Release → Run workflow
+name: Release
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  # Builds and tests everything once more
+  build:
+    if: github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/build.yml
+
+  github:
+    name: GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      # The text of the release is a picture of the app and the section of this version in the changelog
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          awk -v version="$version" '/^## / { on = $2 == version; next } on' CHANGELOG.md > changes.md
+          if ! grep -q . changes.md; then echo "::error::CHANGELOG.md says nothing about version '$version'"; exit 1; fi
+          echo "![PrintHTML](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/V$version/Images/designer.png)" | cat - changes.md > notes.md
+          (cd artifacts/Html-Thermal-Printer && zip -r "$GITHUB_WORKSPACE/Html-Thermal-Printer.zip" .)
+          gh release create "V$version" Html-Thermal-Printer.zip artifacts/PrintHTML.Core/*.nupkg --target "$GITHUB_SHA" --title "V$version" --notes-file notes.md
+
+  # nuget.org needs no password. It has to trust this workflow once: sign in there → your name → Trusted Publishing → add a policy with
+  # the repository owner BeratARPA, the repository HTML-Thermal-Printer and the workflow file release.yml
+  nuget:
+    name: NuGet package
+    needs: github
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: PrintHTML.Core
+
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: BeratARPA
+
+      - run: dotnet nuget push *.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate

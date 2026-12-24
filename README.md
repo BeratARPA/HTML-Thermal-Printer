@@ -1,9 +1,11 @@
 # HTML Thermal Printer
 
 [![NuGet](https://img.shields.io/nuget/v/PrintHTML.Core)](https://www.nuget.org/packages/PrintHTML.Core)
-[![Build](https://github.com/BeratARPA/HTML-Thermal-Printer/actions/workflows/build.yml/badge.svg)](https://github.com/BeratARPA/HTML-Thermal-Printer/actions/workflows/build.yml)
+[![Downloads](https://img.shields.io/nuget/dt/PrintHTML.Core)](https://www.nuget.org/packages/PrintHTML.Core)
+[![Build](https://github.com/BeratARPA/HTML-Thermal-Printer/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/BeratARPA/HTML-Thermal-Printer/actions/workflows/build.yml)
+[![License](https://img.shields.io/github/license/BeratARPA/HTML-Thermal-Printer)](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/LICENSE.txt)
 
-[Türkçe](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/README.tr.md)
+[Download the app](https://github.com/BeratARPA/HTML-Thermal-Printer/releases/latest) · [NuGet package](https://www.nuget.org/packages/PrintHTML.Core) · [Changelog](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/CHANGELOG.md) · [Türkçe](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/README.tr.md)
 
 Write a receipt in HTML or with a few short tags, fill it with your data and print it on any thermal printer.
 
@@ -11,6 +13,8 @@ Write a receipt in HTML or with a few short tags, fill it with your data and pri
 
 - **PrintHTML.Core** is a small .NET library with a single dependency. It prints through the Windows driver or sends ESC/POS commands, also to printers in the network.
 - **PrintHTML** is a small Windows app around it: a designer with live preview, a command line, and a print service for web pages.
+
+Templates, QR codes, barcodes, pictures, paper cut and cash drawer are part of both.
 
 ## Quick start
 
@@ -185,8 +189,10 @@ dotnet build -c Release
 dotnet test -c Release
 ```
 
-This needs the .NET 10 SDK. The app for all computers with Windows 10 or 11 is then in `PrintHTML/bin/Release/net471`.
+This needs the .NET 10 SDK. The app for all computers with Windows 10 or 11 is then in `PrintHTML/bin/Release/net471`. [CONTRIBUTING.md](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/CONTRIBUTING.md) shows where things are and how a version is published.
 
-## Licence
+Something prints wrong? [Open an issue](https://github.com/BeratARPA/HTML-Thermal-Printer/issues/new/choose) with the receipt and the name of the printer.
+
+## License
 
 [MIT](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/LICENSE.txt). Barcodes are made with [ZXing.Net](https://github.com/micjahn/ZXing.Net), and `<ascii>` uses the FIGlet font "Standard".

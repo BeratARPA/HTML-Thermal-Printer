@@ -1,9 +1,11 @@
 # HTML Thermal Printer
 
 [![NuGet](https://img.shields.io/nuget/v/PrintHTML.Core)](https://www.nuget.org/packages/PrintHTML.Core)
-[![Build](https://github.com/BeratARPA/HTML-Thermal-Printer/actions/workflows/build.yml/badge.svg)](https://github.com/BeratARPA/HTML-Thermal-Printer/actions/workflows/build.yml)
+[![İndirme](https://img.shields.io/nuget/dt/PrintHTML.Core)](https://www.nuget.org/packages/PrintHTML.Core)
+[![Build](https://github.com/BeratARPA/HTML-Thermal-Printer/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/BeratARPA/HTML-Thermal-Printer/actions/workflows/build.yml)
+[![Lisans](https://img.shields.io/github/license/BeratARPA/HTML-Thermal-Printer)](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/LICENSE.txt)
 
-[English](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/README.md)
+[Uygulamayı indirin](https://github.com/BeratARPA/HTML-Thermal-Printer/releases/latest) · [NuGet paketi](https://www.nuget.org/packages/PrintHTML.Core) · [Değişiklikler](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/CHANGELOG.md) · [English](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/README.md)
 
 Fişi HTML ile veya birkaç kısa etiketle yazın, verinizle doldurun, istediğiniz termal yazıcıdan basın.
 
@@ -11,6 +13,8 @@ Fişi HTML ile veya birkaç kısa etiketle yazın, verinizle doldurun, istediği
 
 - **PrintHTML.Core**, tek bir bağımlılığı olan küçük bir .NET kütüphanesidir. Windows sürücüsüyle basar veya ESC/POS komutları gönderir; ağdaki yazıcılardan da basar.
 - **PrintHTML**, bunun üzerine kurulu küçük bir Windows uygulamasıdır: canlı önizlemeli tasarım ekranı, komut satırı ve web sayfaları için yazdırma servisi.
+
+Şablonlar, karekodlar, barkodlar, resimler, kağıt kesme ve para çekmecesi ikisinde de vardır.
 
 ## Hızlı başlangıç
 
@@ -187,7 +191,9 @@ dotnet build -c Release
 dotnet test -c Release
 ```
 
-.NET 10 SDK gerekir. Windows 10 ve 11 yüklü bütün bilgisayarlarda çalışan uygulama `PrintHTML/bin/Release/net471` klasöründe oluşur.
+.NET 10 SDK gerekir. Windows 10 ve 11 yüklü bütün bilgisayarlarda çalışan uygulama `PrintHTML/bin/Release/net471` klasöründe oluşur. Kodun düzeni ve yeni sürüm yayınlama adımları [CONTRIBUTING.md](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/CONTRIBUTING.md) dosyasındadır (İngilizce).
+
+Bir fiş yanlış mı basılıyor? Fişi ve yazıcının adını yazarak [bildirin](https://github.com/BeratARPA/HTML-Thermal-Printer/issues/new/choose); Türkçe yazabilirsiniz.
 
 ## Lisans
 

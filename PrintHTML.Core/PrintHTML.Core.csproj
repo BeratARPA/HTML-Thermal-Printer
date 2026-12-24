@@ -19,6 +19,7 @@
     <PackageReleaseNotes>https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/CHANGELOG.md</PackageReleaseNotes>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,6 +35,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\standard.flf" LogicalName="standard.flf" />
     <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\Images\icon.png" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" Visible="false" />
     <InternalsVisibleTo Include="PrintHTML.Tests" />
   </ItemGroup>

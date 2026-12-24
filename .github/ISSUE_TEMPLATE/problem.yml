@@ -1,0 +1,22 @@
+name: Something is wrong
+description: A receipt looks different on paper, nothing is printed, or there is an error message. Türkçe yazabilirsiniz.
+body:
+  - type: textarea
+    attributes:
+      label: What happens, and what did you expect?
+      description: A photo of the paper helps a lot. Please add the error message if there is one.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: The receipt
+      description: The text or HTML that you print, as short as possible, and its data when it is a template.
+      render: html
+  - type: input
+    attributes:
+      label: Printer and paper
+      placeholder: Epson TM-T20III, 80 mm, over the network (tcp://)
+  - type: input
+    attributes:
+      label: Version
+      placeholder: The app 2.0.0, or PrintHTML.Core 2.0.0 in a program with .NET 8

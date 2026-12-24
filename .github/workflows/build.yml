@@ -1,0 +1,117 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  workflow_call: # by release.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - run: dotnet build -c Release
+
+      # .NET Framework and modern .NET
+      - run: dotnet test -c Release --no-build
+
+      # The finished program on a real Windows: every sample as a picture, then receipts through the printer spooler and the print service, and the window
+      - name: Try the program
+        run: |
+          $app = Resolve-Path PrintHTML/bin/Release/net471/PrintHTML.exe
+          $samples = Resolve-Path PrintHTML/Samples
+          $out = New-Item -ItemType Directory artifacts/receipts
+          function PrintHTML {
+            & $app @args | Out-Host
+            if ($LASTEXITCODE) { throw "PrintHTML $args ended with exit code $LASTEXITCODE" }
+          }
+          function Wait-Until($condition, $what) {
+            for ($i = 0; -not (& $condition); $i++) { if ($i -eq 60) { throw "Waited too long for $what" } else { Start-Sleep 1 } }
+          }
+
+          foreach ($file in Get-ChildItem $samples/*.html) {
+            $data = [IO.Path]::ChangeExtension($file, '.json')
+            $with = if (Test-Path $data) { '--data', $data } else { @() }
+            PrintHTML $file.FullName @with --output "$out/$($file.BaseName).png"
+          }
+
+          $pdf = "$out\driver.pdf"
+          Add-PrinterPort -Name $pdf
+          Add-Printer -Name Receipts -DriverName 'Microsoft Print to PDF' -PortName $pdf
+          PrintHTML --list-printers
+          PrintHTML $samples/html-en.html --printer Receipts
+          Wait-Until { (Test-Path $pdf) -and -not (Get-PrintJob -PrinterName Receipts) } 'the PDF file'
+          if ((Get-Item $pdf).Length -lt 5KB) { throw 'The PDF file is empty' }
+
+          $raw = "$out\spooler.prn"
+          Add-PrinterPort -Name $raw
+          Add-PrinterDriver -Name 'Generic / Text Only'
+          Add-Printer -Name Kitchen -DriverName 'Generic / Text Only' -PortName $raw
+          PrintHTML $samples/label-en.html --printer Kitchen --escpos --width 80
+          PrintHTML $samples/label-en.html --output "$out\label-en.prn" --width 80
+          Wait-Until { (Test-Path $raw) -and -not (Get-PrintJob -PrinterName Kitchen) } 'the spooler'
+          if ((Get-FileHash $raw).Hash -ne (Get-FileHash "$out\label-en.prn").Hash) { throw 'The spooler has changed the ESC/POS commands' }
+
+          Remove-Item $raw
+          $service = Start-Process $app '--serve 9123 --printer Kitchen --escpos' -PassThru
+          Wait-Until { Test-Connection localhost -TcpPort 9123 -Quiet } 'the print service'
+          Invoke-RestMethod http://localhost:9123/print -Method Post -ContentType application/json -Body '{"content":"Hello {{name}}","data":{"name":"World"}}'
+          Wait-Until { (Test-Path $raw) -and -not (Get-PrintJob -PrinterName Kitchen) } 'the receipt of the service'
+
+          # Starting the program once more opens the window of the one that runs the service
+          PrintHTML
+          Wait-Until { $service.Refresh(); $service.MainWindowHandle -ne 0 } 'the window'
+          Start-Sleep 5
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [Windows.Forms.SystemInformation]::VirtualScreen
+          $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+          $picture.Save("$out\window.png")
+          $service | Stop-Process
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Receipts
+          path: artifacts/receipts
+
+      - run: dotnet pack PrintHTML.Core -c Release --no-build -o artifacts/package
+
+      # The way somebody uses the package for the first time: in a new project, which does not target Windows yet
+      - name: Try the package
+        run: |
+          mkdir $env:RUNNER_TEMP/first | cd
+          dotnet new console -f net10.0
+          dotnet add package PrintHTML.Core --source $env:GITHUB_WORKSPACE/artifacts/package
+          Set-Content Program.cs 'System.IO.File.WriteAllBytes("first.png", new PrintHTML.Core.Services.PrinterService().RenderPng("<C11>Hello<CUT>"));'
+          if ("$(dotnet build)" -notmatch 'write <TargetFramework>net10.0-windows</TargetFramework>') { throw 'The build does not say what is wrong' }
+          (Get-Content first.csproj) -replace 'net10.0', 'net10.0-windows' | Set-Content first.csproj
+          dotnet run
+          if (-not (Test-Path first.png)) { throw 'The program has made no picture' }
+
+      # The files of a release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Html-Thermal-Printer
+          path: |
+            PrintHTML/bin/Release/net471
+            !**/*.pdb
+            !**/*.xml
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PrintHTML.Core
+          path: artifacts/package
+          if-no-files-found: error

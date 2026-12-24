@@ -1,0 +1,6 @@
+<Project>
+  <!-- NuGet would give a project for net8.0 the library for .NET Framework. The project compiles with it and stops when it starts. -->
+  <Target Name="PrintHTMLNeedsWindows" BeforeTargets="ResolvePackageAssets;ResolveAssemblyReferences;CoreCompile" Condition="'$(TargetPlatformIdentifier)' != 'Windows'">
+    <Error Text="PrintHTML.Core prints through Windows, so the project has to target it: write &lt;TargetFramework&gt;net$(TargetFrameworkVersion.TrimStart('v'))-windows&lt;/TargetFramework&gt; in $(MSBuildProjectFile)." />
+  </Target>
+</Project>

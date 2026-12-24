@@ -1,0 +1,22 @@
+<C11><b>{{shop.name}}</b>
+<C>{{shop.address}}
+<C>{{shop.phone}}
+<F>-
+<L>{{now:dd.MM.yyyy HH:mm}}<R>Masa {{table}}
+<L>Garson: {{waiter}}<R>#{{number}}
+<F>-
+<J:L,R,R><b>Ürün</b>|<b>Adet</b>|<b>Tutar</b>
+{{#each items}}
+<J>{{name}}{{#if note}}<br><small>{{note}}</small>{{/if}}|{{qty}}|{{amount:N2}}
+{{/each}}
+<F>-
+<L>Ara toplam<R>{{subtotal:N2}}
+{{#if discount}}
+<L>İndirim<R>-{{discount:N2}}
+{{/if}}
+<L11><b>TOPLAM</b><R><b>{{total:N2}}</b>
+<F>-
+<C>{{#if card}}Kredi kartı ile ödendi{{else}}Nakit ödendi{{/if}}
+<C>Teşekkür ederiz, yine bekleriz!
+<C><QR w:110>{{shop.web}}
+<CUT>

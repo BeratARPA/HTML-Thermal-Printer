@@ -3,9 +3,11 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.12.35527.113
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PrintHTML", "PrintHTML\PrintHTML.csproj", "{FDA43A8A-E39E-4374-AE87-04E726A0D4CC}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PrintHTML", "PrintHTML\PrintHTML.csproj", "{FDA43A8A-E39E-4374-AE87-04E726A0D4CC}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PrintHTML.Core", "PrintHTML.Core\PrintHTML.Core.csproj", "{8B9D186E-6373-4557-9ED0-6389ECFC9EF7}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PrintHTML.Core", "PrintHTML.Core\PrintHTML.Core.csproj", "{8B9D186E-6373-4557-9ED0-6389ECFC9EF7}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PrintHTML.Tests", "PrintHTML.Tests\PrintHTML.Tests.csproj", "{5C1C2C67-9C0B-4C2A-9B39-8A1B3E0E9A11}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -21,6 +23,10 @@ Global
 		{8B9D186E-6373-4557-9ED0-6389ECFC9EF7}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8B9D186E-6373-4557-9ED0-6389ECFC9EF7}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8B9D186E-6373-4557-9ED0-6389ECFC9EF7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5C1C2C67-9C0B-4C2A-9B39-8A1B3E0E9A11}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5C1C2C67-9C0B-4C2A-9B39-8A1B3E0E9A11}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5C1C2C67-9C0B-4C2A-9B39-8A1B3E0E9A11}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5C1C2C67-9C0B-4C2A-9B39-8A1B3E0E9A11}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

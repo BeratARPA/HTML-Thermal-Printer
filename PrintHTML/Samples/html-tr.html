@@ -1,0 +1,29 @@
+<style>
+  :root { --line: 1px dashed #000; }
+  h1 { font-size: 1.7em; text-align: center; margin: 0; }
+  .center { text-align: center; }
+  .small { font-size: .85em; }
+  table { margin: 8px 0; border-top: var(--line); border-bottom: var(--line); }
+  td, th { padding: 3px 0; }
+  .price { text-align: right; white-space: nowrap; }
+  .row { display: flex; justify-content: space-between; }
+  .total { font-size: 1.5em; font-weight: bold; border-bottom: 3px double; }
+  .badge { background: #000; color: #fff; padding: 5px; margin-top: 10px; text-align: center; font-weight: bold; }
+</style>
+
+<h1>KİTAP KÖŞESİ</h1>
+<div class="center small">Kütüphane Sok. No: 48, Ankara<br>Fiş No: 2047</div>
+
+<table>
+  <tr><th>Ürün</th><th class="price">Fiyat</th></tr>
+  <tr><td>Kürk Mantolu Madonna<br><span class="small">karton kapak, 2. el</span></td><td class="price">79,00</td></tr>
+  <tr><td>Noktalı defter A5</td><td class="price">145,00</td></tr>
+  <tr><td>Hediye paketi</td><td class="price">20,00</td></tr>
+</table>
+
+<div class="row"><span>Toplam KDV</span><span>22,18</span></div>
+<div class="row total"><span>TOPLAM</span><span>244,00</span></div>
+
+<div class="badge">30 GÜN İÇİNDE İADE</div>
+<p class="center"><qr w:110>https://example.com/r/2047</qr></p>
+<div class="center small">İyi okumalar!</div>

@@ -10,7 +10,7 @@ using PrintHTML.Core.Services;
 
 namespace PrintHTML.Core.Helpers
 {
-    /// <summary>Finds the printers of this computer and tells how they are.</summary>
+    /// <summary>Finds the printers of this computer and reads their status.</summary>
     public static class PrinterInfo
     {
         // Only names are kept: a PrintQueue can only be used by the thread that created it.
@@ -51,7 +51,7 @@ namespace PrintHTML.Core.Helpers
         [DllImport("winspool.drv", EntryPoint = "EnumPrintersW", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool EnumPrinters(int flags, string? name, int level, IntPtr pPrinterEnum, int cbBuf, out int pcbNeeded, out int pcReturned);
 
-        /// <summary>Makes <see cref="GetPrinterNames"/> look again and previews ask for the paper of the printer.</summary>
+        /// <summary>Forgets the names and the paper of the printers, so that they are read again.</summary>
         public static void ResetCache()
         {
             _names = null;
@@ -83,9 +83,9 @@ namespace PrintHTML.Core.Helpers
         public static PrintQueue? FindPrinterByShareName(string shareName) => Find(shareName, HasShareName);
 
         /// <summary>
-        /// Asks how a printer is: a Windows printer (the default printer when the name is empty) or a <c>tcp://</c> printer.
+        /// Reads the status of a Windows printer (the default printer when the name is empty) or of a <c>tcp://</c> printer.
         /// Never throws, but may take some seconds when a network printer does not answer.
-        /// Of a Windows printer only that is known what its driver reports, and many drivers report little.
+        /// Windows only knows what the driver of a printer reports, and many drivers report little.
         /// </summary>
         public static PrinterStatus GetStatus(string? printerName)
         {

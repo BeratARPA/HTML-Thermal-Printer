@@ -25,7 +25,7 @@ namespace PrintHTML.Core.Rendering
         /// <summary>Images with more pixels than this in one line are reduced. No receipt printer prints more.</summary>
         private const int MaxWidth = 1700;
 
-        /// <summary>Longest side of a JPEG image. Only damaged or hostile files claim more, and they can crash native code (seen in Wine).</summary>
+        /// <summary>Longest side of a JPEG image. Only damaged or hostile files claim more, and they can crash native code.</summary>
         private const int MaxSide = 65535;
 
         /// <summary>For all images of a receipt together, 400 MB in memory. As a file, a plain image can be a thousand times smaller than that.</summary>

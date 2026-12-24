@@ -88,6 +88,18 @@ jobs:
 
       - run: dotnet pack PrintHTML.Core -c Release --no-build -o artifacts/package
 
+      # The way somebody uses the package for the first time: in a new project, which does not target Windows yet
+      - name: Try the package
+        run: |
+          mkdir $env:RUNNER_TEMP/first | cd
+          dotnet new console -f net10.0
+          dotnet add package PrintHTML.Core --source $env:GITHUB_WORKSPACE/artifacts/package
+          Set-Content Program.cs 'System.IO.File.WriteAllBytes("first.png", new PrintHTML.Core.Services.PrinterService().RenderPng("<C11>Hello<CUT>"));'
+          if ("$(dotnet build)" -notmatch 'write <TargetFramework>net10.0-windows</TargetFramework>') { throw 'The build does not say what is wrong' }
+          (Get-Content first.csproj) -replace 'net10.0', 'net10.0-windows' | Set-Content first.csproj
+          dotnet run
+          if (-not (Test-Path first.png)) { throw 'The program has made no picture' }
+
       # The files of a release
       - uses: actions/upload-artifact@v7
         with:

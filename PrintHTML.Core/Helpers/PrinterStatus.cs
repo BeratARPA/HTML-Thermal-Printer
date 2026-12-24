@@ -10,10 +10,10 @@ namespace PrintHTML.Core.Helpers
         /// <summary>Nothing.</summary>
         None = 0,
 
-        /// <summary>The printer is not installed, switched off or not in the network.</summary>
+        /// <summary>There is no such printer, or a network printer does not answer, for example because it is switched off.</summary>
         Unreachable = 1,
 
-        /// <summary>The printer is connected but takes no jobs.</summary>
+        /// <summary>The printer takes no jobs at the moment. Windows also says this about a USB printer that is switched off.</summary>
         Offline = 2,
 
         /// <summary>The Windows print queue is paused.</summary>

@@ -98,7 +98,7 @@ namespace PrintHTML.Tests
             using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
                 Assert.Contains(path, Assert.Throws<IOException>(() => ContentFile.Write(path, new byte[] { 4 })).Message);
             Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(path));
-            Assert.Single(Directory.GetFileSystemEntries(_folder), entry => entry.Contains("out.bin")); // Wine leaves an empty file of its own there
+            Assert.Single(Directory.GetFileSystemEntries(_folder), entry => entry.Contains("out.bin")); // no temporary file is left
 
             string lost = Path.Combine(_folder, "no such folder", "out.bin");
             string message = Assert.Throws<IOException>(() => ContentFile.Write(lost, new byte[] { 4 })).Message;

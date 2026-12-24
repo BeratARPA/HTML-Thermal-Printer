@@ -72,7 +72,7 @@ namespace PrintHTML
         public static string Data => T("Data (JSON)", "Veri (JSON)");
         public static string DataHint => T(
             "Values for {{placeholders}} in the receipt, for example:\n\n{ \"customer\": \"Ada\", \"total\": 42.50 }\n\nand in the receipt:\n\n<L>{{customer}}<R>{{total:N2}}",
-            "Fişteki {{alanlar}} için değerler, örneğin:\n\n{ \"musteri\": \"Ada\", \"toplam\": 42.50 }\n\nfişte ise:\n\n<L>{{musteri}}<R>{{toplam:N2}}");
+            "Fişteki {{yer tutucular}} için değerler, örneğin:\n\n{ \"musteri\": \"Ada\", \"toplam\": 42.50 }\n\nfişte ise:\n\n<L>{{musteri}}<R>{{toplam:N2}}");
         public static string PaperSize(double width, double height)
             => width.ToString("0", CultureInfo.CurrentCulture) + " × " + height.ToString("0", CultureInfo.CurrentCulture) + " mm";
         public static string ZoomTip => T("Zoom (Ctrl + mouse wheel). Click for 100 %.", "Yakınlaştırma (Ctrl + fare tekerleği). %100 için tıklayın.");
@@ -89,7 +89,7 @@ namespace PrintHTML
         public static string Paper => T("Paper (mm)", "Kağıt (mm)");
         public static string PaperTip => T("Width of the paper roll. Empty = as set in the printer.", "Kağıt rulosunun genişliği. Boş = yazıcıda ayarlı olan.");
         public static string Characters => T("Characters", "Karakter");
-        public static string CharactersTip => T("Characters on one line; decides the font size. Empty = automatic (58 mm: 32, 80 mm: 42).", "Bir satırdaki karakter sayısı; yazı boyunu belirler. Boş = otomatik (58 mm: 32, 80 mm: 42).");
+        public static string CharactersTip => T("Characters on one line; decides the font size. Empty = automatic (58 mm: 32, 80 mm: 42).", "Bir satırdaki karakter sayısı; yazı boyutunu belirler. Boş = otomatik (58 mm: 32, 80 mm: 42).");
         public static string Automatic => T("auto", "oto");
         public static string Copies => T("Copies", "Kopya");
         public static string EscPosTip => T(

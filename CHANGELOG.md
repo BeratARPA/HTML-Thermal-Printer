@@ -45,7 +45,7 @@ The way from the text to the printer was written anew. Receipts and code made fo
 
 - `DoPrint`, `GeneratePreview`, `SetCharactersPerLine`, `AsyncPrintTask.Exec`, `PrinterInfo` and `RawPrinterHelper` are still there.
 - Errors arrive as `PrintException`, with the original error inside.
-- The package needs .NET Framework 4.7.1 or .NET 6 (or later) for Windows. The `netstandard2.0` build, which only worked on Windows anyway, is gone.
+- The package needs .NET Framework 4.7.1, or .NET 6 and later in a project that targets Windows, such as `net10.0-windows`. The `netstandard2.0` build, which only worked on Windows anyway, is gone.
 - Gone, because they were internals: the namespaces `PrintHTML.Core.Formatters` and `PrintHTML.Core.HtmlConverter`, `ImageHelper` and `PrinterTools`.
 - What looks different: the digits stand below barcodes (`text:0` hides them), `<J>` columns are as wide as their content, `<BX>` draws a real border, codes are black instead of grey, and the text uses the full width of the paper. Codes and pictures stand at the left like text unless `<C>`, `<R>` or `text-align` says otherwise; version 1 centered them after an HTML element such as `<div>`.
 

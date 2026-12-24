@@ -37,7 +37,7 @@ namespace PrintHTML.Tests
             }
             catch (IOException)
             {
-                _folder = Directory.CreateDirectory(folder).FullName; // Wine stores these letters only in a UTF-8 environment
+                _folder = Directory.CreateDirectory(folder).FullName; // a file system that does not know these letters
             }
             File.WriteAllBytes(Path.Combine(_folder, "logo.png"), _service.RenderPng("LOGO"));
             _file = Save("receipt 1.html", Template);

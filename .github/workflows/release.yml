@@ -37,8 +37,7 @@ jobs:
           (cd artifacts/Html-Thermal-Printer && zip -r "$GITHUB_WORKSPACE/Html-Thermal-Printer.zip" .)
           gh release create "V$version" Html-Thermal-Printer.zip artifacts/PrintHTML.Core/*.nupkg --target "$GITHUB_SHA" --title "V$version" --notes-file notes.md
 
-  # nuget.org needs no password. It has to trust this workflow once: sign in there → your name → Trusted Publishing → add a policy with
-  # the repository owner BeratARPA, the repository HTML-Thermal-Printer and the workflow file release.yml
+  # nuget.org needs no password. It has to trust this workflow once; CONTRIBUTING.md says how
   nuget:
     name: NuGet package
     needs: github

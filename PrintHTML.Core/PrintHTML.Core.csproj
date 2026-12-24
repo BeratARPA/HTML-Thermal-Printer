@@ -37,6 +37,8 @@
     <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\Images\icon.png" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" Visible="false" />
+    <!-- Says it at once when a project targets net8.0 instead of net8.0-windows -->
+    <None Include="buildTransitive\PrintHTML.Core.targets" Pack="true" PackagePath="buildTransitive\net6.0\" />
     <InternalsVisibleTo Include="PrintHTML.Tests" />
   </ItemGroup>
 

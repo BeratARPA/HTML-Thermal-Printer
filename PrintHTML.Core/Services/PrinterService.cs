@@ -23,7 +23,7 @@ namespace PrintHTML.Core.Services
 
         /// <summary>
         /// Prints on a Windows printer (or a <c>tcp://</c> printer) and returns when the job has been handed over.
-        /// The printer has to be named; only <see cref="Print(string, PrintOptions)"/> knows the default printer.
+        /// The printer has to be named. <see cref="Print(string, PrintOptions)"/> and <see cref="PrintAsync"/> use the default printer when it is not.
         /// </summary>
         /// <exception cref="PrintException">Printing failed.</exception>
         public void DoPrint(string content, string printerName, int charactersPerLine = 0)
@@ -34,7 +34,7 @@ namespace PrintHTML.Core.Services
             => CreatePreview(CreateSimpleJob(previewContent, printerName, charactersPerLine));
 
         /// <summary>
-        /// Prints and returns when the job has been handed over to the printer. The calling thread waits so long. A server with many requests
+        /// Prints and returns when the job has been handed over to the printer. The calling thread waits until then. A server with many requests
         /// at once should use <see cref="PrintAsync"/>, because pictures from the web are only loaded when the thread pool has a free thread.
         /// In a window this prints at once and does not wait for earlier calls of <see cref="PrintAsync"/>.
         /// </summary>

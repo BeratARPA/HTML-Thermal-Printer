@@ -11,7 +11,6 @@
 
   <PropertyGroup>
     <PackageId>PrintHTML.Core</PackageId>
-    <Title>BeratARPA.ThermalPrinter.Html</Title>
     <Description>Lightweight HTML and template printing for thermal receipt printers: preview, Windows drivers, ESC/POS over the network, QR codes, barcodes, cash drawer and paper cut.</Description>
     <PackageTags>print;html;thermal;printer;receipt;pos;escpos;barcode;qrcode;wpf</PackageTags>
     <PackageProjectUrl>https://github.com/BeratARPA/HTML-Thermal-Printer</PackageProjectUrl>

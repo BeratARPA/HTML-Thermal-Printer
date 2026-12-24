@@ -9,7 +9,7 @@ The project is meant to stay small: a printing layer with one dependency, not a 
 | Folder | |
 |---|---|
 | `PrintHTML.Core` | The library. A receipt goes through `Templates`, `Markup` (HTML, tags and CSS), `Rendering` (layout) and `Printing` (driver, ESC/POS and network). `Services` and `Helpers` are what other programs use. |
-| `PrintHTML` | The app: the window, the command line (`Cli.cs`) and the print service (`PrintServer.cs`). The texts of the windows are in `Texts.cs`, in English and Turkish; the command line and the service answer in English. |
+| `PrintHTML` | The app: the window, the command line (`Cli.cs`) and the print service (`PrintServer.cs`). The texts of its windows are in `Texts.cs`, in English and Turkish. |
 | `PrintHTML.Tests` | The tests. A fixed bug gets one in `RegressionTests.cs`. |
 
 ## Build and test
@@ -28,4 +28,4 @@ This needs the .NET 10 SDK or Visual Studio 2026; Visual Studio 2022 is too old.
 
 The workflow builds and tests `master` once more, publishes the release `V<version>` with the text of the changelog and the files, and sends the package to nuget.org.
 
-nuget.org has to trust the workflow once. Sign in, open [Trusted Publishing](https://www.nuget.org/account/trustedpublishing) and create a policy with any name, the repository owner `BeratARPA`, the repository `HTML-Thermal-Printer`, the workflow file `release.yml`, the scope **Push** and the package `PrintHTML.Core`. The environment stays empty. If the job **NuGet package** failed because the policy was missing, create it and press **Re-run failed jobs**.
+nuget.org has to trust the workflow once: sign in, open [Trusted Publishing](https://www.nuget.org/account/trustedpublishing) and create a policy with any name, the repository owner `BeratARPA`, the repository `HTML-Thermal-Printer`, the workflow file `release.yml` and the package `PrintHTML.Core`. Leave the rest as it is. If the job **NuGet package** failed because the policy was missing, create it and press **Re-run failed jobs**.

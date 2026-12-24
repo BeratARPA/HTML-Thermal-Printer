@@ -18,11 +18,7 @@ Templates, QR codes, barcodes, pictures, paper cut and cash drawer are part of b
 
 ## Quick start
 
-The library works in every kind of Windows program, also in services and console programs. It needs .NET Framework 4.7.1, or .NET 6 and later. On modern .NET the project has to target Windows, so write this in the `.csproj` file first:
-
-```xml
-<TargetFramework>net10.0-windows</TargetFramework>
-```
+The library needs Windows and .NET Framework 4.7.1 or .NET 6 and later. It works in every kind of program, also in services and console programs. On modern .NET the project has to target Windows, for example with `<TargetFramework>net10.0-windows</TargetFramework>` in the `.csproj` file.
 
 ```bash
 dotnet add package PrintHTML.Core
@@ -82,7 +78,7 @@ A tag at the start of a line says how the line prints. Everything else is ordina
 | `<C11>` `<L10>` `<R01>` | Large text. The first digit makes it higher, the second one wider. In `<L>Total<R11>12.50` only the amount is large. |
 | `<T>` | Bold line. `<EB>` switches bold on and `<DB>` off, also across lines. |
 | `<F>=` | Fills the line with a pattern. |
-| `<J:L,R,R>` | Columns, with a vertical bar between them as in the example above. Lines below each other share the widths, and the letters align the columns. |
+| `<J:L,R,R>a` \| `b` \| `c` | Columns. Lines below each other share the widths, and the letters align the columns. |
 | `<BX>` | Text in a box. |
 | `<ascii>` | Big letters made of characters. |
 | `<QR w:150 ecc:M>text` | QR code. `ecc` is the error correction: `L`, `M`, `Q` or `H`. |
@@ -95,7 +91,7 @@ A tag at the start of a line says how the line prints. Everything else is ordina
 
 Sizes (`w`, `h`) are CSS pixels. 80 mm paper is about 270 wide, 58 mm paper about 180. Codes and pictures never get wider than the paper, and pictures keep their proportions.
 
-**HTML and CSS:** headings, paragraphs, lists, pictures, tables with `colspan` and `rowspan`, and `<style>` with classes, selectors, variables and `@media print`. Borders, margins, `flex`, `grid`, `float` and right-to-left text work as well. Inside of elements a code needs a closing tag: `<td><qr w:80>text</qr></td>`. A picture is an `<img>` there: `<td><img src="logo.png" width="80"></td>`. JavaScript is out of scope; this is a printing layer, not a browser.
+**HTML and CSS:** headings, paragraphs, lists, pictures, tables with `colspan` and `rowspan`, and `<style>` with classes, selectors, variables and `@media print`. Borders, margins, `flex`, `grid`, `float` and right-to-left text work as well. Inside of elements a code needs a closing tag: `<td><qr w:80>text</qr></td>`. For a picture use `<img src="logo.png" width="80">` there. JavaScript is out of scope; this is a printing layer, not a browser.
 
 A wrong barcode or a missing picture prints a short notice in its place, and the rest of the receipt as usual.
 
@@ -115,19 +111,19 @@ A tag such as `{{#each items}}` alone on its line leaves no blank line. Mistakes
 
 ## Printers
 
-- **Driver or ESC/POS.** Receipts go through the Windows driver, which works with every installed printer. `Mode = PrintMode.EscPos` sends them directly in the language of receipt printers, with cut and drawer in the same job. Printers with a `tcp://` address always use it.
-- **Paper.** The width comes from the driver. It is 80 mm when the driver only knows office paper such as A4, and for `tcp://` printers. `PaperWidth = 58` sets it.
+- **Driver or ESC/POS.** The Windows driver is the default and works with every installed printer. `Mode = PrintMode.EscPos` sends the receipt directly in the language of receipt printers, with cut and drawer in the same job. Printers with a `tcp://` address always use it.
+- **Paper.** The width comes from the driver. For `tcp://` printers, and when the driver only knows office paper such as A4, it is 80 mm. `PaperWidth = 58` sets it.
 - **Text size.** 42 characters fit on a line of 80 mm paper and 32 on 58 mm. `CharactersPerLine` changes it.
 - **Resolution.** ESC/POS assumes 203 dpi. Set `Dpi = 180` for printers such as the Epson TM-T88.
 - **And more:** `Copies`, `CutPaper`, `OpenCashDrawer`, `Culture`, `FontFamily`, `FontSize`, `JobName`, `BaseDirectory` for the paths of pictures, and `AllowedImages`.
 
 ## The app
 
-[Download the latest version](https://github.com/BeratARPA/HTML-Thermal-Printer/releases/latest), unpack it and start `PrintHTML.exe`. Windows 10 and 11 need nothing else. The program is not signed, so Windows may warn at the first start: choose *More info*, then *Run anyway*.
+[Download the latest version](https://github.com/BeratARPA/HTML-Thermal-Printer/releases/latest), unpack it and start `PrintHTML.exe`. Windows 10 and 11 need nothing else. The program is not signed; if Windows warns at the first start, choose *More info*, then *Run anyway*.
 
 ![The designer](https://raw.githubusercontent.com/BeratARPA/HTML-Thermal-Printer/master/Images/designer.png)
 
-The preview follows every key stroke. *Samples* has a guide to the tags and finished receipts to start with, and *Insert* puts a tag at the cursor. A file can also stay open in your own editor; the preview then follows every time you save it there.
+The preview follows every key stroke. *Samples* has finished receipts to start with and a guide to the tags. *Insert* puts a tag at the cursor. A file can also stay open in your own editor; the preview then follows every time you save it there.
 
 ### Command line
 
@@ -164,7 +160,7 @@ await fetch("http://localhost:9123/print", {
 | `POST /preview` | Answers with a PNG picture. |
 | `GET /printers` | Names and states of the printers. |
 
-Besides `content` and `data`, the JSON may have `printer`, `paperWidth`, `charactersPerLine`, `copies`, `mode` (`driver` or `escpos`), `dpi`, `cutPaper`, `openCashDrawer`, `culture` and `jobName`. `printer` is a printer that is installed in Windows; a `tcp://` address only works when it is the printer of the service itself. A receipt can also be sent as plain text or HTML, with these names in the address: `/print?printer=Kitchen&copies=2`.
+Besides `content` and `data`, the JSON may have `printer`, `paperWidth`, `charactersPerLine`, `copies`, `mode` (`driver` or `escpos`), `dpi`, `cutPaper`, `openCashDrawer`, `culture` and `jobName`. A receipt can also be sent as plain text or HTML, with these names in the address: `/print?printer=Kitchen&copies=2`. `printer` is the name of a printer installed in Windows; a `tcp://` address only works when it is the service's own printer.
 
 - Only this computer can reach the service. Pages from `localhost` may print; every other page has to be named with `--allow`.
 - `--token <text>` makes programs send a password: `Authorization: Bearer <text>`.
@@ -199,4 +195,4 @@ Something prints wrong? [Open an issue](https://github.com/BeratARPA/HTML-Therma
 
 ## License
 
-[MIT](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/LICENSE.txt). Barcodes are made with [ZXing.Net](https://github.com/micjahn/ZXing.Net), and `<ascii>` uses the FIGlet font "Standard". A program that contains the library has to pass on the texts of these licenses: [LICENSE.txt](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/LICENSE.txt) and [THIRD-PARTY-NOTICES.txt](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/THIRD-PARTY-NOTICES.txt).
+[MIT](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/LICENSE.txt). Barcodes are made with [ZXing.Net](https://github.com/micjahn/ZXing.Net), and `<ascii>` uses the FIGlet font "Standard".

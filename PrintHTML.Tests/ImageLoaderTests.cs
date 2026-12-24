@@ -335,7 +335,7 @@ namespace PrintHTML.Tests
         }
 
         [Theory]
-        [InlineData(3000000, 30)] // can crash the scaling
+        [InlineData(3000000, 30)] // crashed the scaling in Wine
         [InlineData(-5, 5)] // WPF says the same about a width of 4294967291
         [InlineData(0, 5)]
         public void Images_with_an_impossible_size_are_refused(int width, int height)

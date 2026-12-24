@@ -23,7 +23,7 @@ namespace PrintHTML.Core.Services
 
         /// <summary>
         /// Prints on a Windows printer (or a <c>tcp://</c> printer) and returns when the job has been handed over.
-        /// The printer has to be named. <see cref="Print(string, PrintOptions)"/> and <see cref="PrintAsync"/> use the default printer when it is not.
+        /// The printer has to be named. <see cref="Print(string, PrintOptions)"/> and <see cref="PrintAsync"/> use the default printer when none is named.
         /// </summary>
         /// <exception cref="PrintException">Printing failed.</exception>
         public void DoPrint(string content, string printerName, int charactersPerLine = 0)

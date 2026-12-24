@@ -18,11 +18,7 @@ Fişi HTML ile veya birkaç kısa etiketle yazın, verinizle doldurun, istediği
 
 ## Hızlı başlangıç
 
-Kütüphane, servisler ve konsol programları dahil her tür Windows programında kullanılabilir. .NET Framework 4.7.1 veya .NET 6 ve sonrası gerekir. Yeni .NET'te projenin hedefi Windows olmalıdır; önce `.csproj` dosyasına şunu yazın:
-
-```xml
-<TargetFramework>net10.0-windows</TargetFramework>
-```
+Kütüphane Windows'ta, .NET Framework 4.7.1 veya .NET 6 ve sonrasıyla çalışır. Servisler ve konsol programları dahil her tür programda kullanılabilir. Yeni .NET sürümlerinde projenin hedefi Windows olmalıdır; örneğin `.csproj` dosyasında `<TargetFramework>net10.0-windows</TargetFramework>` yazmalıdır.
 
 ```bash
 dotnet add package PrintHTML.Core
@@ -97,7 +93,7 @@ Satır başındaki etiket, satırın nasıl basılacağını söyler. Geri kalan
 
 Ölçüler (`w`, `h`) CSS pikselidir. 80 mm kağıt yaklaşık 270, 58 mm kağıt yaklaşık 180 piksel genişliğindedir. Kodlar ve resimler hiçbir zaman kağıttan geniş olmaz, resimlerin en-boy oranı korunur.
 
-**HTML ve CSS:** başlıklar, paragraflar, listeler, resimler, `colspan` ve `rowspan` kullanan tablolar; `<style>` içinde sınıflar, seçiciler, değişkenler ve `@media print`. Kenarlıklar, boşluklar, `flex`, `grid`, `float` ve sağdan sola yazı da çalışır. Bir öğenin içindeki karekodun veya barkodun kapanış etiketi olmalıdır: `<td><qr w:80>metin</qr></td>`. Resim ise orada `<img>` ile eklenir: `<td><img src="logo.png" width="80"></td>`. JavaScript kapsam dışıdır; bu bir tarayıcı değil, yazdırma katmanıdır.
+**HTML ve CSS:** başlıklar, paragraflar, listeler, resimler, `colspan` ve `rowspan` kullanan tablolar; `<style>` içinde sınıflar, seçiciler, değişkenler ve `@media print`. Kenarlıklar, boşluklar, `flex`, `grid`, `float` ve sağdan sola yazı da çalışır. Bir öğenin içindeki karekodun veya barkodun kapanış etiketi olmalıdır: `<td><qr w:80>metin</qr></td>`. Resim için orada `<img src="logo.png" width="80">` kullanın. JavaScript kapsam dışıdır; bu bir tarayıcı değil, yazdırma katmanıdır.
 
 Hatalı bir barkodun veya bulunamayan bir resmin yerine kısa bir not basılır, fişin geri kalanı her zamanki gibi çıkar.
 
@@ -117,19 +113,19 @@ Hatalı bir barkodun veya bulunamayan bir resmin yerine kısa bir not basılır,
 
 ## Yazıcılar
 
-- **Sürücü veya ESC/POS.** Fişler Windows sürücüsüyle basılır; bu, kurulu her yazıcıyla çalışır. `Mode = PrintMode.EscPos` fişi doğrudan fiş yazıcılarının diliyle gönderir; kesme ve çekmece komutları da aynı yazdırma işinin içindedir. `tcp://` adresli yazıcılarda her zaman ESC/POS kullanılır.
-- **Kağıt.** Genişlik sürücüden okunur. Sürücü yalnızca A4 gibi ofis kağıtlarını biliyorsa ve `tcp://` yazıcılarda 80 mm kabul edilir. `PaperWidth = 58` ile siz belirlersiniz.
+- **Sürücü veya ESC/POS.** Varsayılan yol Windows sürücüsüdür ve kurulu her yazıcıyla çalışır. `Mode = PrintMode.EscPos` fişi doğrudan fiş yazıcılarının diliyle gönderir; kesme ve çekmece komutları da aynı yazdırma işinin içindedir. `tcp://` adresli yazıcılarda her zaman ESC/POS kullanılır.
+- **Kağıt.** Genişlik sürücüden okunur. Sürücü yalnızca A4 gibi ofis kağıtlarını biliyorsa veya yazıcı `tcp://` adresliyse 80 mm kabul edilir. `PaperWidth = 58` ile siz belirlersiniz.
 - **Yazı boyutu.** 80 mm kağıda satır başına 42, 58 mm kağıda 32 karakter sığar. `CharactersPerLine` ile değiştirilir.
 - **Çözünürlük.** ESC/POS için 203 dpi kabul edilir. Epson TM-T88 gibi yazıcılarda `Dpi = 180` yazın.
-- **Diğerleri:** `Copies`, `CutPaper`, `OpenCashDrawer`, `Culture`, `FontFamily`, `FontSize`, `JobName`, `AllowedImages` ve resim yolları için `BaseDirectory`.
+- **Diğerleri:** `Copies`, `CutPaper`, `OpenCashDrawer`, `Culture`, `FontFamily`, `FontSize`, `JobName`, resim yolları için `BaseDirectory` ve `AllowedImages`.
 
 ## Uygulama
 
-[Son sürümü indirin](https://github.com/BeratARPA/HTML-Thermal-Printer/releases/latest), klasöre çıkarın ve `PrintHTML.exe` dosyasını çalıştırın. Windows 10 ve 11'de başka bir şey gerekmez. Program imzalı olmadığı için Windows ilk açılışta uyarabilir; önce *Ek bilgi*'yi, sonra *Yine de çalıştır*'ı seçin.
+[Son sürümü indirin](https://github.com/BeratARPA/HTML-Thermal-Printer/releases/latest), klasöre çıkarın ve `PrintHTML.exe` dosyasını çalıştırın. Windows 10 ve 11'de başka bir şey gerekmez. Program imzalı değildir; Windows ilk açılışta uyarırsa önce *Ek bilgi*, sonra *Yine de çalıştır* seçeneğine tıklayın.
 
 ![Tasarım ekranı](https://raw.githubusercontent.com/BeratARPA/HTML-Thermal-Printer/master/Images/designer.tr.png)
 
-Önizleme siz yazdıkça güncellenir. *Örnekler* menüsünde etiket rehberi ve kullanıma hazır fişler vardır, *Ekle* menüsü imlecin olduğu yere etiket ekler. Dosyayı kendi düzenleyicinizde de açık tutabilirsiniz; orada her kaydettiğinizde önizleme yenilenir.
+Önizleme siz yazdıkça güncellenir. *Örnekler* menüsünde kullanıma hazır fişler ve bir etiket rehberi vardır. *Ekle* menüsü imlecin olduğu yere etiket ekler. Dosyayı kendi düzenleyicinizde de açık tutabilirsiniz; orada her kaydettiğinizde önizleme yenilenir.
 
 ### Komut satırı
 
@@ -166,7 +162,7 @@ await fetch("http://localhost:9123/print", {
 | `POST /preview` | PNG resmi döndürür. |
 | `GET /printers` | Yazıcıların adları ve durumları. |
 
-JSON içinde `content` ve `data` dışında `printer`, `paperWidth`, `charactersPerLine`, `copies`, `mode` (`driver` veya `escpos`), `dpi`, `cutPaper`, `openCashDrawer`, `culture` ve `jobName` de bulunabilir. `printer`, Windows'ta kurulu bir yazıcının adıdır; `tcp://` adresi yalnızca servisin kendi yazıcısıysa geçerlidir. Fiş düz metin veya HTML olarak da gönderilebilir; o zaman bu adlar adrese yazılır: `/print?printer=Mutfak&copies=2`.
+JSON içinde `content` ve `data` dışında `printer`, `paperWidth`, `charactersPerLine`, `copies`, `mode` (`driver` veya `escpos`), `dpi`, `cutPaper`, `openCashDrawer`, `culture` ve `jobName` de bulunabilir. Fiş düz metin veya HTML olarak da gönderilebilir; o zaman bu adlar adrese yazılır: `/print?printer=Mutfak&copies=2`. `printer`, Windows'ta kurulu bir yazıcının adıdır; `tcp://` adresi yalnızca servisin kendi yazıcısıysa geçerlidir.
 
 - Servise yalnızca bu bilgisayardan ulaşılır. `localhost` adresindeki sayfalar yazdırabilir; diğer her sayfa `--allow` ile belirtilmelidir.
 - `--token <metin>` programlardan parola ister: `Authorization: Bearer <metin>`.
@@ -180,7 +176,7 @@ JSON içinde `content` ve `data` dışında `printer`, `paperWidth`, `characters
 ## Bilmekte fayda var
 
 - Karakterlerle hizalanan sütunlar, bütün harfleri eşit genişlikte olan bir yazı tipi ister. Varsayılan yazı tipi Consolas'tır.
-- Termal kağıtta yalnızca siyah ve beyaz vardır. ESC/POS, resimleri ince noktalarla basar, ama `#999` renginden açık yazılar ve çizgiler kaybolur.
+- Termal kağıtta yalnızca siyah ve beyaz vardır. ESC/POS, resimleri ince noktalarla basar; ama `#999` renginden açık yazılar ve çizgiler kaybolur.
 - `PrintAsync` arka planda basar. Programınız kapanmadan önce bitmesini bekleyin.
 - Başkalarının yazdığı içeriği mi basıyorsunuz? `AllowedImages = ImageSources.DataUri` ile bu içerik dosya okuyamaz ve ağınızdaki adreslere istek gönderemez.
 
@@ -195,10 +191,10 @@ dotnet build -c Release
 dotnet test -c Release
 ```
 
-.NET 10 SDK veya Visual Studio 2026 gerekir; Visual Studio 2022 bu projeyi derleyemez. Windows 10 ve 11 yüklü bütün bilgisayarlarda çalışan uygulama `PrintHTML/bin/Release/net471` klasöründe oluşur. Kodun düzeni ve yeni sürüm yayınlama adımları [CONTRIBUTING.md](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/CONTRIBUTING.md) dosyasındadır (İngilizce).
+.NET 10 SDK veya Visual Studio 2026 gerekir; Visual Studio 2022, .NET 10'u desteklemez. Windows 10 ve 11 yüklü bütün bilgisayarlarda çalışan uygulama `PrintHTML/bin/Release/net471` klasöründe oluşur. Kodun düzeni ve yeni sürüm yayınlama adımları [CONTRIBUTING.md](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/CONTRIBUTING.md) dosyasındadır (İngilizce).
 
 Bir fiş yanlış mı basılıyor? Fişi ve yazıcının adını yazarak [bildirin](https://github.com/BeratARPA/HTML-Thermal-Printer/issues/new/choose); Türkçe yazabilirsiniz.
 
 ## Lisans
 
-[MIT](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/LICENSE.txt). Barkodlar [ZXing.Net](https://github.com/micjahn/ZXing.Net) ile üretilir; `<ascii>`, FIGlet'in "Standard" yazı tipini kullanır. Kütüphaneyi içeren bir programla birlikte bu lisansların metinleri de verilmelidir: [LICENSE.txt](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/LICENSE.txt) ve [THIRD-PARTY-NOTICES.txt](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/THIRD-PARTY-NOTICES.txt).
+[MIT](https://github.com/BeratARPA/HTML-Thermal-Printer/blob/master/LICENSE.txt). Barkodlar [ZXing.Net](https://github.com/micjahn/ZXing.Net) ile üretilir; `<ascii>`, FIGlet'in "Standard" yazı tipini kullanır.

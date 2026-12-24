@@ -72,7 +72,7 @@ namespace PrintHTML
         public static string Data => T("Data (JSON)", "Veri (JSON)");
         public static string DataHint => T(
             "Values for {{placeholders}} in the receipt, for example:\n\n{ \"customer\": \"Ada\", \"total\": 42.50 }\n\nand in the receipt:\n\n<L>{{customer}}<R>{{total:N2}}",
-            "Fişteki {{yer tutucular}} için değerler, örneğin:\n\n{ \"musteri\": \"Ada\", \"toplam\": 42.50 }\n\nfişte ise:\n\n<L>{{musteri}}<R>{{toplam:N2}}");
+            "Fişteki {{alanlar}} için değerler, örneğin:\n\n{ \"musteri\": \"Ada\", \"toplam\": 42.50 }\n\nfişte ise:\n\n<L>{{musteri}}<R>{{toplam:N2}}");
         public static string PaperSize(double width, double height)
             => width.ToString("0", CultureInfo.CurrentCulture) + " × " + height.ToString("0", CultureInfo.CurrentCulture) + " mm";
         public static string ZoomTip => T("Zoom (Ctrl + mouse wheel). Click for 100 %.", "Yakınlaştırma (Ctrl + fare tekerleği). %100 için tıklayın.");
